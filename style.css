@@ -2,7 +2,7 @@
 :root{
   --bg:#fbfaf8; --paper:#ffffff; --ink:#2a2730; --muted:#7b7682; --line:#e4e0ea; --line2:#cfc9d6;
   --wk:#eeebf0; --none:#b9b4bf; --today:#e0709a; --accent:#b8456f; --focus:#5b6cd9;
-  --feest:#f7e27a; --vak:#f8cfdb; --vakd:#e0709a; --silke:#f8b878; --kjell:#8ec1ea;
+  --feest:#f7e27a; --vak:#f8cfdb; --vakd:#e0709a; --silke:#f8b878; --kjell:#8ec1ea; --woe:#9cd3a6;
   --shadow:0 1px 2px rgba(40,20,50,.06),0 8px 24px rgba(40,20,50,.07);
   --m-mama:#a77bc4; --m-papa:#3e8e7e; --m-ila:#d9655b; --m-ell:#5b6cd9;
   color-scheme:light;
@@ -73,7 +73,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .tool[aria-checked=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--ink);background:var(--wk)}
 .labelpick{display:flex;align-items:center;gap:4px;padding:4px;border-radius:999px;background:var(--wk)}
 .seg{border:0;background:transparent;border-radius:999px;padding:8px 14px;min-height:36px;font-weight:800;cursor:pointer}
-.seg[aria-pressed=true]{background:var(--vakd);color:#fff}
+.seg[aria-pressed=true]{background:var(--segc,var(--vakd));color:var(--segt,#fff)}
 .actions{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}.actions>*{flex:none}
 .toolhint{margin:8px 0 0;font-size:13px;color:var(--muted);min-height:1.4em}
 .toolrow{display:contents}.morebtn,.mhint{display:none}
@@ -99,8 +99,8 @@ table.cal{border-collapse:separate;border-spacing:0;width:100%;min-width:980px;t
 .d.wk{background:var(--wk)}
 .d.x{background:var(--none);cursor:default}
 .d.c-feest{background:var(--feest)}.d.c-vak{background:var(--vak)}.d.c-vakd{background:var(--vakd);color:#fff}
-.d.c-silke{background:var(--silke)}.d.c-kjell{background:var(--kjell)}
-.d.wk.c-feest,.d.wk.c-vak,.d.wk.c-vakd,.d.wk.c-silke,.d.wk.c-kjell{background-image:linear-gradient(rgba(60,40,70,.07),rgba(60,40,70,.07))}
+.d.c-silke{background:var(--silke)}.d.c-woe{background:var(--woe)}.d.c-kjell{background:var(--kjell)}
+.d.wk.c-feest,.d.wk.c-vak,.d.wk.c-vakd,.d.wk.c-silke,.d.wk.c-kjell,.d.wk.c-woe{background-image:linear-gradient(rgba(60,40,70,.07),rgba(60,40,70,.07))}
 .d.today{box-shadow:inset 0 0 0 2px var(--today)}
 .d.sel{box-shadow:inset 0 0 0 2px var(--ink);filter:brightness(.92)}
 .d .lb{position:absolute;inset:0;display:grid;place-items:center;letter-spacing:-.04em;font-size:8.5px}
@@ -201,3 +201,15 @@ dialog::backdrop{background:rgba(30,20,40,.35)}
 .menuitem:hover{background:var(--wk)}
 .toast{position:fixed;left:50%;width:max-content;bottom:24px;transform:translate(-50%,30px);opacity:0;background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:999px;font-weight:700;font-size:14px;transition:.25s;pointer-events:none;z-index:50;max-width:92vw;text-align:center}
 .toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* ---------- kijkmodus (grootouders) ---------- */
+.viewbadge{display:none}
+body.viewonly .viewbadge{display:inline-block;margin-top:6px;padding:4px 12px;border-radius:999px;background:var(--wk);font-size:12px;font-weight:800;color:var(--muted)}
+body.viewonly :is(#tools,#labelPick,#undoBtn,#periodBtn,#repeatBtn,#toolHint,#mHint,#moreBtn,#backupBtn,#restoreBtn,#menu .check,#menu hr,.list [data-edit],.list [data-del]){display:none!important}
+body.viewonly .d{cursor:pointer}
+body.viewonly .toolbar{justify-content:flex-end}
+@media (max-width:760px){
+  body.viewonly .toolrow{display:none}
+  body.viewonly .actions{display:flex!important;width:auto;justify-content:center;gap:8px;margin:0}
+  body.viewonly .actions .btn{flex:1;max-width:200px}
+}

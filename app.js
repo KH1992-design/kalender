@@ -16,17 +16,34 @@ const COLORS = {
   feest: { name: 'Feestdag',             short: 'Feestdag', hex: '#F7E27A' },
   // only: bij welke gezinsleden de kleur mag (weglaten = bij iedereen)
   vak:   { name: 'Vakantie – geen opvang', short: 'Geen opvang', hex: '#F8CFDB', only: ['ila', 'ell'] },
-  vakd:  { name: 'Vakantie – opvang (M&P / O&O / Wij / Kamp)', short: 'Opvang', hex: '#E0709A', light: true, only: ['ila', 'ell'] },
+  vakd:  { name: 'Vakantie – opvang (M&P / O&O / Wij / Kamp)', short: 'Opvang', hex: '#E0709A', light: true, only: ['ila', 'ell'], labels: ['M&P', 'O&O', 'Wij', 'Kamp'] },
+  woe:   { name: 'Woensdagmiddag (M&P / O&O / Wij)', short: 'Woensdagmiddag', hex: '#9CD3A6', only: ['ila', 'ell'], labels: ['M&P', 'O&O', 'Wij'] },
   silke: { name: 'Vrij / werk Silke',    short: 'Silke',    hex: '#F8B878', only: ['mama'] },
   kjell: { name: 'Vrij / werk Kjell',    short: 'Kjell',    hex: '#8EC1EA', only: ['papa'] },
 };
-const LABELS = ['M&P', 'O&O', 'Wij', 'Kamp']; // afkortingen voor donkerroze (opvang)
+const LABELS = [...new Set(Object.values(COLORS).flatMap(c => c.labels || []))]; // alle afkortingen
 const DATA_PATH = 'data.json';
 const PBKDF2_ITER = 600000;
 
 const MONTHS = ['Januari','Februari','Maart','April','Mei','Juni','Juli','Augustus','September','Oktober','November','December'];
 const WD_SHORT = ['ma','di','wo','do','vr','za','zo'];
 const WD_LONG = ['maandag','dinsdag','woensdag','donderdag','vrijdag','zaterdag','zondag'];
+
+/* ================= KIJKMODUS (link met ?kijken) ================= */
+// Voor de grootouders: alles zien, niets wijzigen. Wordt op het toestel onthouden; ?bewerken zet het terug uit.
+const VIEW = (() => {
+  const q = location.search, k = /[?&]kijken\b/.test(q);
+  try {
+    if (k) localStorage.setItem('gp.mode', 'view');
+    if (/[?&]bewerken\b/.test(q)) localStorage.removeItem('gp.mode');
+    return k || localStorage.getItem('gp.mode') === 'view';
+  } catch { return k; }
+})();
+if (VIEW) {
+  document.body.classList.add('viewonly');
+  document.querySelector('link[rel=manifest]')?.setAttribute('href', 'manifest-kijken.webmanifest');
+  document.querySelector('meta[name=apple-mobile-web-app-title]')?.setAttribute('content', 'Kalender');
+}
 
 /* ================= HULPJES ================= */
 const $ = s => document.querySelector(s);
@@ -108,7 +125,7 @@ function vacations(y) {
 const S = {
   cfg: null, data: null, base: null, sha: null,
   year: new Date().getFullYear(), month: new Date().getMonth(),
-  tool: 'view', label: 'M&P', undo: [],
+  tool: 'view', labels: {}, undo: [],
   dirty: false, saving: false, again: false, timer: 0,
 };
 const emptyData = () => ({ version: 1, cells: {}, notes: [], repeats: [], settings: { autoFeest: true, autoVak: true } });
@@ -137,6 +154,7 @@ function resolveBase(s, m) { // zonder handmatige aanpassing; feestdag > herhali
   if (st.autoFeest && !we && holidays(y).has(s)) return { c: 'feest', l: '', src: 'auto', why: holidays(y).get(s) };
   for (let i = S.data.repeats.length - 1; i >= 0; i--) {
     const r = S.data.repeats[i];
+    if (r.c === 'woe' && st.autoVak && !we && vacations(y).has(s)) continue; // geen woensdagmiddag in de schoolvakantie
     if (r.m === m && allowed(r.c, m) && repeatHits(r, s)) return { c: r.c, l: r.l || '', src: 'repeat' };
   }
   if (st.autoVak && !we && MEMBERS.find(x => x.id === m)?.kid && vacations(y).has(s)) return { c: 'vak', l: '', src: 'auto', why: vacations(y).get(s) };
@@ -153,6 +171,8 @@ function resolveOwn(s, m) { // eigen kleur van het vakje, zonder de automatische
   return resolveBase(s, m);
 }
 const WIJ = 'Wij';
+const labelsOf = c => COLORS[c]?.labels || [];
+const curLabel = c => labelsOf(c).includes(S.labels[c]) ? S.labels[c] : (labelsOf(c)[0] || '');
 function withWij(r, s, m) { // schoolvrije dag (lichtroze) + ouder vrij = opvang "Wij"
   if (r && r.c === 'vak' && !r.keep && isKid(m) && parentFree(s)) return { c: 'vakd', l: WIJ, src: 'wij' };
   return r;
@@ -216,7 +236,7 @@ async function ghSave(cfg, data, sha, msg) {
 }
 
 /* ================= SYNCHRONISEREN ================= */
-function setStatus(kind, text) { const s = $('#status'); s.className = 'status ' + kind; s.querySelector('span').textContent = text; }
+function setStatus(kind, text) { if (VIEW && kind === 'ok') text = 'Up-to-date'; const s = $('#status'); s.className = 'status ' + kind; s.querySelector('span').textContent = text; }
 function diff(a, b) {
   const p = { cells: {}, notes: {}, repeats: {}, settings: null };
   for (const k of new Set([...Object.keys(a.cells), ...Object.keys(b.cells)]))
@@ -241,6 +261,7 @@ function applyPatch(r, p) {
   return d;
 }
 function changed() {
+  if (VIEW) return;
   S.dirty = true; setStatus('busy', 'Opslaan…');
   clearTimeout(S.timer); S.timer = setTimeout(save, 1200);
 }
@@ -288,7 +309,8 @@ $('#status').addEventListener('click', () => { if ($('#status').classList.contai
 addEventListener('beforeunload', e => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ================= ONGEDAAN MAKEN ================= */
-function pushUndo() { S.undo.push(JSON.stringify(S.data)); if (S.undo.length > 60) S.undo.shift(); updUndo(); }
+function pushUndo() { if (VIEW) return;
+   S.undo.push(JSON.stringify(S.data)); if (S.undo.length > 60) S.undo.shift(); updUndo(); }
 function updUndo() { $('#undoBtn').disabled = !S.undo.length; }
 function undo() { if (!S.undo.length) return; S.data = JSON.parse(S.undo.pop()); updUndo(); render(); changed(); toast('Ongedaan gemaakt'); }
 $('#undoBtn').addEventListener('click', undo);
@@ -309,10 +331,13 @@ const TOOLS = [
   { id: 'note', name: 'Notitie', sw: `<span class="sw" style="background:var(--paper)">${ICON.note}</span>` },
 ];
 function renderTools() {
+  if (VIEW) S.tool = 'view';
   $('#tools').innerHTML = TOOLS.map(t => `<button class="tool" role="radio" data-tool="${t.id}" aria-checked="${S.tool === t.id}" title="${esc(COLORS[t.id]?.name || t.name)}">${t.sw}<span class="tn">${esc(t.name)}</span></button>`).join('');
-  $('#labelPick').hidden = S.tool !== 'vakd';
-  if (!$('#labelPick .seg')) $('#labelPick').insertAdjacentHTML('beforeend', LABELS.map(l => `<button class="seg" data-label="${esc(l)}">${esc(l)}</button>`).join(''));
-  document.querySelectorAll('#labelPick .seg').forEach(b => b.setAttribute('aria-pressed', b.dataset.label === S.label));
+  const labs = labelsOf(S.tool), cl = curLabel(S.tool);
+  $('#labelPick').hidden = !labs.length;
+  $('#labelPick').style.setProperty('--segc', COLORS[S.tool]?.hex || '');
+  $('#labelPick').style.setProperty('--segt', COLORS[S.tool]?.light ? '#fff' : '#2a2730');
+  $('#labelPick').innerHTML = '<span class="muted small">Afkorting:</span>' + labs.map(l => `<button class="seg" data-label="${esc(l)}" aria-pressed="${l === cl}">${esc(l)}</button>`).join('');
   document.body.classList.toggle('painting', S.tool !== 'view');
   const off = COLORS[S.tool]?.only ? MEMBERS.filter(m => !allowed(S.tool, m.id)).map(m => `#gridWrap .d[data-m="${m.id}"]`) : [];
   $('#restrictCss').textContent = off.length ? `${off.join(',')}{cursor:not-allowed;opacity:.45}${off.map(x => x + '.sel').join(',')}{box-shadow:none;filter:none}` : '';
@@ -320,7 +345,7 @@ function renderTools() {
     view: 'Tik op een dag om de details te zien, het label te wijzigen of notities te bewerken.',
     gom: 'Sleep over dagen om de kleur weg te halen – ook automatische feestdagen en vakanties.',
     note: 'Sleep over de dagen (en gezinsleden) waarvoor je een notitie wil schrijven.',
-  }[S.tool] || `Sleep over de dagen om ze “${COLORS[S.tool].name}” te kleuren${S.tool === 'vakd' ? ` met afkorting ${S.label}` : ''}. ${COLORS[S.tool].only ? ` Kan enkel bij ${onlyNames(S.tool)}.` : ''} Shift-klik duidt een hele reeks aan.`;
+  }[S.tool] || `Sleep over de dagen om ze “${COLORS[S.tool].name}” te kleuren${labelsOf(S.tool).length ? ` met afkorting ${curLabel(S.tool)}` : ''}. ${COLORS[S.tool].only ? ` Kan enkel bij ${onlyNames(S.tool)}.` : ''} Shift-klik duidt een hele reeks aan.`;
   $('#toolHint').textContent = h;
   $('#mHint').textContent = S.tool === 'view' ? 'Tik op een dag voor details · veeg opzij voor een andere maand'
     : S.tool === 'note' ? 'Houd een dag vast en sleep om een notitie te maken'
@@ -328,7 +353,7 @@ function renderTools() {
   if (isMobile()) requestAnimationFrame(setTb);
 }
 $('#tools').addEventListener('click', e => { const b = e.target.closest('.tool'); if (b) { S.tool = b.dataset.tool; renderTools(); } });
-$('#labelPick').addEventListener('click', e => { const b = e.target.closest('.seg'); if (b) { S.label = b.dataset.label; renderTools(); } });
+$('#labelPick').addEventListener('click', e => { const b = e.target.closest('.seg'); if (b) { S.labels[S.tool] = b.dataset.label; renderTools(); } });
 
 function renderLegend() {
   $('#legend').innerHTML = Object.values(COLORS).map(c => `<span><i style="background:${c.hex}"></i>${esc(c.name)}</span>`).join('') +
@@ -518,7 +543,7 @@ async function applyTool(sel) {
     if (text) { pushUndo(); S.data.notes.push({ id: uid(), from: dates[0], to: dates[dates.length - 1], members, text }); changed(); toast('Notitie toegevoegd', true); }
     render(); return;
   }
-  const c = S.tool === 'gom' ? null : S.tool, l = S.tool === 'vakd' ? S.label : '';
+  const c = S.tool === 'gom' ? null : S.tool, l = curLabel(S.tool);
   const ok = sel.filter(x => allowed(c, x.m));
   if (!ok.length) { render(); return toast(notAllowedMsg(c)); }
   pushUndo();
@@ -547,11 +572,15 @@ async function askText(title, sub, val, ph) {
 const colorRadios = (name, sel, withGom) => '<div class="chips">' + Object.entries(COLORS).map(([id, c]) =>
   `<label class="chip"><input type="radio" name="${name}" value="${id}" ${sel === id ? 'checked' : ''}><i class="sw2" style="background:${c.hex}"></i>${esc(c.short)}</label>`).join('') +
   (withGom ? `<label class="chip"><input type="radio" name="${name}" value="" ${sel === '' ? 'checked' : ''}>Gom</label>` : '') + '</div>';
-const labelRadios = (name, sel) => '<div class="chips">' + LABELS.map(l => `<label class="chip"><input type="radio" name="${name}" value="${esc(l)}" ${sel === l ? 'checked' : ''}>${esc(l)}</label>`).join('') + '</div>';
+const labelRadios = (name, sel, c) => '<div class="chips">' + labelsOf(c).map(l => `<label class="chip"><input type="radio" name="${name}" value="${esc(l)}" ${sel === l ? 'checked' : ''}>${esc(l)}</label>`).join('') + '</div>';
 const memberChecks = (sel) => '<div class="chips">' + MEMBERS.map(m => `<label class="chip"><input type="checkbox" name="mem" value="${m.id}" ${sel.includes(m.id) ? 'checked' : ''}>${esc(m.name)}</label>`).join('') + '</div>';
 const radioVal = n => document.querySelector(`#dlgBody input[name="${n}"]:checked`)?.value;
 function toggleLabelRow(b, colorName, rowId) {
-  const upd = () => { b.querySelector('#' + rowId).hidden = radioVal(colorName) !== 'vakd'; };
+  const upd = () => {
+    const c = radioVal(colorName), row = b.querySelector('#' + rowId), name = row.dataset.name, prev = radioVal(name);
+    row.hidden = !labelsOf(c).length;
+    row.querySelector('.labs').innerHTML = labelRadios(name, labelsOf(c).includes(prev) ? prev : curLabel(c), c);
+  };
   b.querySelectorAll(`input[name="${colorName}"]`).forEach(i => i.addEventListener('change', upd)); upd();
 }
 
@@ -563,7 +592,7 @@ $('#periodBtn').addEventListener('click', async () => {
     <label class="field"><span>Tot en met</span><input type="date" id="pTo" value="${t}"></label></div>
     <p class="small"><b>Voor wie?</b></p>${memberChecks(['ila', 'ell'])}
     <p class="small"><b>Kleur</b></p>${colorRadios('pc', def, true)}
-    <div id="pLab"><p class="small"><b>Label</b></p>${labelRadios('pl', S.label)}</div>
+    <div id="pLab" data-name="pl"><p class="small"><b>Afkorting</b></p><div class="labs"></div></div>
     <label class="check"><input type="checkbox" id="pWe"> Weekends overslaan</label>`,
     [{ id: '', label: 'Annuleren', cls: 'ghost' }, { id: 'ok', label: 'Aanduiden', cls: 'primary' }], b => {
       toggleLabelRow(b, 'pc', 'pLab');
@@ -576,7 +605,7 @@ $('#periodBtn').addEventListener('click', async () => {
     });
   if (r !== 'ok') return;
   let a = $('#pFrom').value, z = $('#pTo').value; const mem = [...document.querySelectorAll('#dlgBody input[name=mem]:checked')].map(i => i.value);
-  const c = radioVal('pc') || null, l = c === 'vakd' ? radioVal('pl') : '', skip = $('#pWe').checked;
+  const c = radioVal('pc') || null, l = labelsOf(c).length ? radioVal('pl') : '', skip = $('#pWe').checked;
   if (!a || !z || !mem.length) return toast('Kies een begin, einde en minstens één gezinslid');
   if (z < a) [a, z] = [z, a];
   const memOk = mem.filter(m => allowed(c, m));
@@ -599,7 +628,7 @@ async function repeatDialog() {
     <div class="two"><label class="field"><span>Gezinslid</span><select id="rM">${MEMBERS.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></label>
     <label class="field"><span>Dag</span><select id="rW">${WD_LONG.map((w, i) => `<option value="${i}" ${i === 4 ? 'selected' : ''}>${w}</option>`).join('')}</select></label></div>
     ${colorRadios('rc', 'silke', false)}
-    <div id="rLab"><p class="small"><b>Label</b></p>${labelRadios('rl', S.label)}</div>
+    <div id="rLab" data-name="rl"><p class="small"><b>Afkorting</b></p><div class="labs"></div></div>
     <div class="two"><label class="field"><span>Van</span><input type="date" id="rF" value="${y}-01-01"></label><label class="field"><span>Tot en met</span><input type="date" id="rT" value="${y}-12-31"></label></div>
     <label class="field"><span>Hoe vaak</span><select id="rS"><option value="1">Elke week</option><option value="2">Om de week</option></select></label>
     <p class="muted small">Een herhaling kleurt automatisch. Wil je één dag anders? Kleur of gom die dag gewoon zelf.</p>`,
@@ -610,7 +639,7 @@ async function repeatDialog() {
         const m = b.querySelector('#rM').value, rs = [...b.querySelectorAll('input[name=rc]')];
         rs.forEach(i => { i.closest('label').hidden = !allowed(i.value, m); });
         if (!rs.some(i => i.checked && allowed(i.value, m))) (rs.find(i => allowed(i.value, m) && i.value !== 'feest') || rs.find(i => allowed(i.value, m))).checked = true;
-        b.querySelector('#rLab').hidden = radioVal('rc') !== 'vakd';
+        b.querySelector('input[name=rc]:checked')?.dispatchEvent(new Event('change'));
       };
       b.querySelector('#rM').addEventListener('change', updKid); updKid();
       b.querySelector('#rList')?.addEventListener('click', e => {
@@ -620,7 +649,7 @@ async function repeatDialog() {
     });
   if (r !== 'ok') return;
   const rep = { id: uid(), m: $('#rM').value, wd: +$('#rW').value, c: radioVal('rc'), from: $('#rF').value, to: $('#rT').value, step: +$('#rS').value };
-  if (rep.c === 'vakd') rep.l = radioVal('rl');
+  if (labelsOf(rep.c).length) rep.l = radioVal('rl');
   if (!rep.from || !rep.to || rep.to < rep.from) return toast('Controleer de begin- en einddatum');
   if (!allowed(rep.c, rep.m)) return toast(notAllowedMsg(rep.c));
   pushUndo(); S.data.repeats.push(rep); render(); changed(); toast('Herhaling toegevoegd', true);
@@ -638,7 +667,7 @@ async function dayDialog(s) {
   const nl = notes.length ? '<ul class="list" id="nList">' + notes.map(n => `<li><span class="grow"><b>${esc(n.text)}</b><br><span class="muted small">${fmtShort(n.from)}${n.from !== n.to ? ' – ' + fmtShort(n.to) : ''} · ${n.members.map(memberName).join(', ')}</span></span><button type="button" data-edit="${n.id}" aria-label="Bewerken" title="Bewerken">✎</button><button type="button" data-del="${n.id}" aria-label="Verwijderen" title="Verwijderen">×</button></li>`).join('') + '</ul>' : '<p class="muted small">Geen notities.</p>';
   let act = null;
   await openDlg(fmtLong(s).replace(/^./, c => c.toUpperCase()), `${info.length ? `<p class="small"><b>${esc(info.join(' · '))}</b></p>` : ''}${rows}<p class="small" style="margin-top:14px"><b>Notities</b></p>${nl}`,
-    [{ id: 'note', label: '+ Notitie', cls: 'left' }, { id: '', label: 'Sluiten', cls: 'primary' }],
+    VIEW ? [{ id: '', label: 'Sluiten', cls: 'primary' }] : [{ id: 'note', label: '+ Notitie', cls: 'left' }, { id: '', label: 'Sluiten', cls: 'primary' }],
     b => b.querySelector('#nList')?.addEventListener('click', e => {
       const ed = e.target.closest('[data-edit]')?.dataset.edit, del = e.target.closest('[data-del]')?.dataset.del;
       if (del) { pushUndo(); S.data.notes = S.data.notes.filter(n => n.id !== del); e.target.closest('li').remove(); render(); changed(); toast('Notitie verwijderd', true); }
@@ -690,7 +719,7 @@ $('#menuBtn').addEventListener('click', e => {
   $('#optFeest').checked = S.data.settings.autoFeest; $('#optVak').checked = S.data.settings.autoVak;
   menu.hidden = false;
   const r = $('#menuBtn').getBoundingClientRect(), w = menu.offsetWidth;
-  menu.style.top = (r.bottom + 8) + 'px'; menu.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w)) + 'px';
+  menu.style.top = (r.bottom + 8 + menu.offsetHeight > innerHeight ? Math.max(8, r.top - menu.offsetHeight - 8) : r.bottom + 8) + 'px'; menu.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w)) + 'px';
 });
 document.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target)) menu.hidden = true; });
 $('#optFeest').addEventListener('change', e => { pushUndo(); S.data.settings.autoFeest = e.target.checked; render(); changed(); });

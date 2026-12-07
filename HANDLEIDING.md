@@ -37,7 +37,7 @@ Je hoeft hier verder niets te uploaden. De kalender maakt `data.json` zelf aan b
 5. Klik **Create repository**.
 6. Klik op de link **uploading an existing file**.
 7. Sleep **alle** uitgepakte bestanden **en de map `lib`** in het venster:
-   `index.html`, `style.css`, `app.js`, `config.js`, `manifest.webmanifest`, `README.md`, `HANDLEIDING.md` en de mappen `lib` en `icons`.
+   `index.html`, `style.css`, `app.js`, `config.js`, `manifest.webmanifest`, `manifest-kijken.webmanifest`, `README.md`, `HANDLEIDING.md` en de mappen `lib` en `icons`.
 8. Klik onderaan **Commit changes**.
 
 Controleer achteraf dat je in de repo ook de map `lib` ziet, met daarin `jspdf.umd.min.js`. Die is nodig voor de pdf's.
@@ -93,6 +93,19 @@ Krijg je een foutmelding? Die zegt meestal precies wat er mis is: verkeerde naam
 - **Op de gsm**: zet de kalender op je beginscherm (zie *Op de gsm* hieronder). Dan werkt hij als een app.
 - Vink **Onthoud mij op dit toestel** alleen aan op je eigen toestellen.
 
+## Stap 9 – Delen met de grootouders (alleen bekijken)
+
+Geef de grootouders deze link, met hetzelfde gezinswachtwoord:
+
+`https://JOUWNAAM.github.io/kalender/?kijken`
+
+- Ze zien alles: alle rijen, kleuren, afkortingen en notities. Tikken op een dag toont de details.
+- Er zijn geen kleuren en geen knoppen om iets te wijzigen. Wel **PDF maand** en **PDF jaar**.
+- Het toestel onthoudt de kijkmodus. Zet je de kalender vanuit die link op het beginscherm, dan opent hij altijd in kijkmodus.
+- Wil je op een toestel toch weer kunnen bewerken? Open dan één keer `https://JOUWNAAM.github.io/kalender/?bewerken`.
+
+**Let op:** dit is een gemakskeuze, geen echte beveiliging. Omdat het hetzelfde wachtwoord is, kan iemand die de gewone link kent of `?bewerken` intypt, toch wijzigen. Wil je dat later écht afschermen, dan kan een apart kijkwachtwoord met een sleutel die alleen mag lezen.
+
 ---
 
 ## Gebruik
@@ -107,6 +120,7 @@ Klik een dag aan en houd dan **Shift** ingedrukt terwijl je op een andere dag kl
 | Geel | Feestdag (wordt automatisch ingevuld, niet in het weekend) |
 | Lichtroze | Vakantie, **geen opvang** – enkel bij Ila en Ell (Vlaamse schoolvakanties worden automatisch lichtroze ingevuld, zonder de weekends) |
 | Donkerroze | Vakantie, **wel opvang** – enkel bij Ila en Ell, met de afkorting **M&P**, **O&O**, **Wij** of **Kamp**. Kies die naast de kleuren. |
+| Groen | **Woensdagmiddag** – enkel bij Ila en Ell, met de afkorting **M&P**, **O&O** of **Wij** |
 | Oranje | Vrije dagen / werk Silke – enkel bij Silke |
 | Blauw | Vrije dagen / werk Kjell – enkel bij Kjell |
 
@@ -152,7 +166,7 @@ De kalender krijgt dan een eigen icoon en opent zonder adresbalk, net als een ge
 
 **Iets teruggaan in de tijd**: elke wijziging staat in de geschiedenis van `kalender-data` (klik op *Commits*). Via het menu **⋯ → Back-up downloaden** bewaar je ook zelf een kopie.
 
-**Namen of kleuren aanpassen**: bovenaan in `app.js` staan `MEMBERS` (gezinsleden) en `COLORS` (kleuren). Bij elke kleur zegt `only` bij wie ze mag. Pas die aan via het potloodje op GitHub.
+**Namen of kleuren aanpassen**: bovenaan in `app.js` staan `MEMBERS` (gezinsleden) en `COLORS` (kleuren). Bij elke kleur zegt `only` bij wie ze mag en `labels` welke afkortingen erbij horen. Pas die aan via het potloodje op GitHub.
 
 ## Veiligheid in het kort
 
