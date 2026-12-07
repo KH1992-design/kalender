@@ -18,8 +18,8 @@ const COLORS = {
   vak:   { name: 'Vakantie – geen opvang', short: 'Geen opvang', hex: '#F8CFDB', only: ['ila', 'ell'] },
   vakd:  { name: 'Vakantie – opvang (M&P / O&O / Wij / Kamp)', short: 'Opvang', hex: '#E0709A', light: true, only: ['ila', 'ell'], labels: ['M&P', 'O&O', 'Wij', 'Kamp'] },
   woe:   { name: 'Woensdagmiddag (M&P / O&O / Wij)', short: 'Woensdagmiddag', hex: '#9CD3A6', only: ['ila', 'ell'], labels: ['M&P', 'O&O', 'Wij'] },
-  silke: { name: 'Vrij / werk Silke',    short: 'Silke',    hex: '#F8B878', only: ['mama'] },
-  kjell: { name: 'Vrij / werk Kjell',    short: 'Kjell',    hex: '#8EC1EA', only: ['papa'] },
+  silke: { name: 'Verlof Silke',    short: 'Silke',    hex: '#F8B878', only: ['mama'] },
+  kjell: { name: 'Verlof Kjell',    short: 'Kjell',    hex: '#8EC1EA', only: ['papa'] },
 };
 const LABELS = [...new Set(Object.values(COLORS).flatMap(c => c.labels || []))]; // alle afkortingen
 const DATA_PATH = 'data.json';
@@ -396,7 +396,7 @@ function renderYear() {
       const r = m * MEMBERS.length + i;
       h += `<tr class="${i === MEMBERS.length - 1 ? 'last' : ''}">`;
       if (i === 0) h += `<th class="mon" rowspan="${MEMBERS.length}" data-month="${m}">${MONTHS[m]}</th>`;
-      h += `<th class="lid" style="--mc:${mb.color}">${esc(mb.name)}</th>`;
+      h += `<th class="lid">${esc(mb.name)}</th>`;
       for (let d = 1; d <= 31; d++) {
         if (d > n) { h += '<td class="d x"></td>'; continue; }
         const s = iso(y, m, d);
@@ -410,7 +410,7 @@ function renderYear() {
 function renderMonth() {
   const y = S.year, m = S.month, n = dim(y, m), ov = noteOverlays(y, m, true), t = todayIso();
   let h = '<table class="mcal"><colgroup><col class="cd">' + '<col>'.repeat(MEMBERS.length) + '</colgroup><thead><tr><th></th>' +
-    MEMBERS.map(x => `<th style="--mc:${x.color}"><span></span>${esc(x.name)}</th>`).join('') + '</tr></thead><tbody>';
+    MEMBERS.map(x => `<th>${esc(x.name)}</th>`).join('') + '</tr></thead><tbody>';
   for (let d = 1; d <= n; d++) {
     const s = iso(y, m, d), dd = parse(s);
     h += `<tr class="${dow(dd) >= 5 ? 'wkr' : ''} ${s === t ? 'today' : ''}"><th class="day">${d}<small>${WD_SHORT[dow(dd)]}</small></th>`;

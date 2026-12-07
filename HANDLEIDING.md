@@ -112,7 +112,7 @@ Geef de grootouders deze link, met hetzelfde gezinswachtwoord:
 
 **Kleuren aanduiden**
 Kies bovenaan een kleur en **sleep** over de dagen. Je kan ook over meerdere gezinsleden tegelijk slepen.
-Elke kleur hoort bij bepaalde gezinsleden: roze en donkerroze bij Ila en Ell, oranje bij Silke, blauw bij Kjell; geel mag overal. Kies je een kleur, dan worden de andere rijen vager. Sleep je er toch over, dan worden enkel de juiste rijen gekleurd.
+Elke kleur hoort bij bepaalde gezinsleden: roze en donkerroze bij Ila en Ell, oranje (verlof Silke) bij Silke, blauw (verlof Kjell) bij Kjell; geel mag overal. Kies je een kleur, dan worden de andere rijen vager. Sleep je er toch over, dan worden enkel de juiste rijen gekleurd.
 Klik een dag aan en houd dan **Shift** ingedrukt terwijl je op een andere dag klikt: de hele reeks wordt aangeduid.
 
 | Kleur | Betekenis |
@@ -121,8 +121,8 @@ Klik een dag aan en houd dan **Shift** ingedrukt terwijl je op een andere dag kl
 | Lichtroze | Vakantie, **geen opvang** – enkel bij Ila en Ell (Vlaamse schoolvakanties worden automatisch lichtroze ingevuld, zonder de weekends) |
 | Donkerroze | Vakantie, **wel opvang** – enkel bij Ila en Ell, met de afkorting **M&P**, **O&O**, **Wij** of **Kamp**. Kies die naast de kleuren. |
 | Groen | **Woensdagmiddag** – enkel bij Ila en Ell, met de afkorting **M&P**, **O&O** of **Wij** |
-| Oranje | Vrije dagen / werk Silke – enkel bij Silke |
-| Blauw | Vrije dagen / werk Kjell – enkel bij Kjell |
+| Oranje | Verlof Silke – enkel bij Silke |
+| Blauw | Verlof Kjell – enkel bij Kjell |
 
 - **Automatisch "Wij"**: is Silke (oranje) of Kjell (blauw) vrij op een schoolvrije dag (lichtroze bij Ila en Ell), dan worden Ila en Ell die dag vanzelf donkerroze met **Wij**. Klopt dat niet? Kleur de dag gewoon zelf anders: bv. donkerroze met M&P of Kamp, of terug lichtroze (geen opvang). Wat je zelf kiest, blijft staan.
 - **Gom**: haalt een kleur weg, ook een automatische feestdag of vakantie.
