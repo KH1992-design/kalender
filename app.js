@@ -16,8 +16,8 @@ const COLORS = {
   feest: { name: 'Feestdag',             short: 'Feestdag', hex: '#F7E27A' },
   // only: bij welke gezinsleden de kleur mag (weglaten = bij iedereen)
   vak:   { name: 'Vakantie – geen opvang', short: 'Geen opvang', hex: '#F8CFDB', only: ['ila', 'ell'] },
-  vakd:  { name: 'Vakantie – opvang (M&P / O&O / Wij / Kamp)', short: 'Opvang', hex: '#E0709A', light: true, only: ['ila', 'ell'], labels: ['M&P', 'O&O', 'Wij', 'Kamp'] },
-  woe:   { name: 'Woensdagmiddag (M&P / O&O / Wij)', short: 'Woensdagmiddag', hex: '#9CD3A6', only: ['ila', 'ell'], labels: ['M&P', 'O&O', 'Wij'] },
+  vakd:  { name: 'Vakantie – opvang (M&P / O&O / Thuis / Kamp)', short: 'Opvang', hex: '#E0709A', light: true, only: ['ila', 'ell'], labels: ['M&P', 'O&O', 'Thuis', 'Kamp'] },
+  woe:   { name: 'Woensdagmiddag (M&P / O&O / Thuis)', short: 'Woensdagmiddag', hex: '#9CD3A6', only: ['ila', 'ell'], labels: ['M&P', 'O&O', 'Thuis'] },
   silke: { name: 'Verlof Silke',    short: 'Silke',    hex: '#F8B878', only: ['mama'] },
   kjell: { name: 'Verlof Kjell',    short: 'Kjell',    hex: '#8EC1EA', only: ['papa'] },
 };
@@ -174,7 +174,15 @@ function resolveOwn(s, m) { // eigen kleur van het vakje, zonder de automatische
   if (v !== undefined) return v.c && allowed(v.c, m) ? { c: v.c, l: v.l || '', src: 'hand', keep: !!v.keep } : null;
   return resolveBase(s, m);
 }
-const WIJ = 'Wij';
+const WIJ = 'Thuis'; // afkorting als Silke of Kjell vrij is
+// Hernoemde afkortingen: oude waarden in data.json worden bij het laden één keer omgezet en bewaard.
+const LABEL_RENAMES = { 'Wij': 'Thuis' };
+function migrate(d) {
+  let n = 0;
+  for (const v of Object.values(d.cells)) if (v && LABEL_RENAMES[v.l]) { v.l = LABEL_RENAMES[v.l]; n++; }
+  for (const r of d.repeats) if (LABEL_RENAMES[r.l]) { r.l = LABEL_RENAMES[r.l]; n++; }
+  return n;
+}
 const labelsOf = c => COLORS[c]?.labels || [];
 const curLabel = c => labelsOf(c).includes(S.labels[c]) ? S.labels[c] : (labelsOf(c)[0] || '');
 function withWij(r, s, m) { // schoolvrije dag (lichtroze) + ouder vrij = opvang "Wij"
@@ -283,7 +291,7 @@ async function save() {
       } catch (e) {
         if (e.status === 409 || e.status === 422) { // iemand anders heeft intussen bewaard: samenvoegen
           const p = diff(S.base, S.data), r = await ghLoad(S.cfg);
-          S.base = r.data; S.sha = r.sha; S.data = applyPatch(r.data, p); render();
+          S.base = r.data; S.sha = r.sha; S.data = applyPatch(r.data, p); migrate(S.data); render();
           continue;
         }
         throw e;
@@ -305,7 +313,7 @@ async function poll() {
   try {
     const r = await ghLoad(S.cfg);
     if (S.dirty || S.saving) return;
-    if (r.sha !== S.sha) { S.data = r.data; S.base = clone(r.data); S.sha = r.sha; S.undo = []; updUndo(); render(); toast('Kalender bijgewerkt met wijzigingen van een ander toestel'); }
+    if (r.sha !== S.sha) { S.data = r.data; S.base = clone(r.data); S.sha = r.sha; S.undo = []; updUndo(); if (migrate(S.data)) changed(); render(); toast('Kalender bijgewerkt met wijzigingen van een ander toestel'); }
     setStatus('ok', 'Opgeslagen');
   } catch (e) { if (e.status === 401) setStatus('bad', 'Sleutel ongeldig of verlopen'); }
 }
@@ -755,7 +763,7 @@ $('#restoreFile').addEventListener('change', async e => {
   let d; try { d = JSON.parse(await f.text()); if (!d.cells) throw 0; } catch { return toast('Dit is geen geldige back-up'); }
   const r = await openDlg('Back-up terugzetten?', '<p>De huidige kalender wordt vervangen door de back-up. Je kan dit ongedaan maken.</p>', [{ id: '', label: 'Annuleren', cls: 'ghost' }, { id: 'ok', label: 'Terugzetten', cls: 'primary' }]);
   if (r !== 'ok') return;
-  pushUndo(); S.data = normalize(d); render(); changed(); toast('Back-up teruggezet', true);
+  pushUndo(); S.data = normalize(d); migrate(S.data); render(); changed(); toast('Back-up teruggezet', true);
 });
 $('#logoutBtn').addEventListener('click', () => { try { localStorage.removeItem('gp.session'); sessionStorage.removeItem('gp.session'); } catch {} location.reload(); });
 
@@ -940,7 +948,9 @@ async function startApp(cfg) {
   lastMob = isMobile();
   const r = await ghLoad(cfg);
   S.data = r.data; S.base = clone(r.data); S.sha = r.sha;
-  setStatus('ok', 'Opgeslagen'); render(); setTimeout(scrollToToday, 50);
+  setStatus('ok', 'Opgeslagen');
+  if (migrate(S.data)) changed();
+  render(); setTimeout(scrollToToday, 50);
   setInterval(poll, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 }
