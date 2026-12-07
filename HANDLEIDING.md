@@ -37,7 +37,7 @@ Je hoeft hier verder niets te uploaden. De kalender maakt `data.json` zelf aan b
 5. Klik **Create repository**.
 6. Klik op de link **uploading an existing file**.
 7. Sleep **alle** uitgepakte bestanden **en de map `lib`** in het venster:
-   `index.html`, `style.css`, `app.js`, `config.js`, `README.md`, `HANDLEIDING.md` en de map `lib`.
+   `index.html`, `style.css`, `app.js`, `config.js`, `manifest.webmanifest`, `README.md`, `HANDLEIDING.md` en de mappen `lib` en `icons`.
 8. Klik onderaan **Commit changes**.
 
 Controleer achteraf dat je in de repo ook de map `lib` ziet, met daarin `jspdf.umd.min.js`. Die is nodig voor de pdf's.
@@ -90,7 +90,7 @@ Krijg je een foutmelding? Die zegt meestal precies wat er mis is: verkeerde naam
 ## Stap 8 – Met het gezin delen
 
 - Stuur het adres en het wachtwoord naar wie mee mag kijken en kleuren.
-- **Op de gsm**: open het adres en kies in het deelmenu **Zet op beginscherm**. Dan werkt de kalender als een app.
+- **Op de gsm**: zet de kalender op je beginscherm (zie *Op de gsm* hieronder). Dan werkt hij als een app.
 - Vink **Onthoud mij op dit toestel** alleen aan op je eigen toestellen.
 
 ---
@@ -104,8 +104,8 @@ Klik een dag aan en houd dan **Shift** ingedrukt terwijl je op een andere dag kl
 
 | Kleur | Betekenis |
 |---|---|
-| Geel | Feestdag (wordt automatisch ingevuld) |
-| Lichtroze | Vakantie, **geen opvang** – enkel bij Ila en Ell (Vlaamse schoolvakanties worden automatisch lichtroze ingevuld) |
+| Geel | Feestdag (wordt automatisch ingevuld, niet in het weekend) |
+| Lichtroze | Vakantie, **geen opvang** – enkel bij Ila en Ell (Vlaamse schoolvakanties worden automatisch lichtroze ingevuld, zonder de weekends) |
 | Donkerroze | Vakantie, **wel opvang** – enkel bij Ila en Ell, met de afkorting **M&P**, **O&O** of **Wij**. Kies die naast de kleuren. |
 | Oranje | Vrije dagen / werk Silke – enkel bij Silke |
 | Blauw | Vrije dagen / werk Kjell – enkel bij Kjell |
@@ -121,7 +121,22 @@ Klik een dag aan en houd dan **Shift** ingedrukt terwijl je op een andere dag kl
 
 Wijzigingen worden automatisch bewaard (rechtsboven: *Opgeslagen*). Werken twee mensen tegelijk, dan worden de wijzigingen samengevoegd. Andere toestellen zien ze binnen een minuut.
 
-Op een gsm zie je één maand tegelijk, met de dagen onder elkaar. Kies de maand met de knoppen bovenaan.
+### Op de gsm (Android en iPhone)
+
+- Je ziet één maand tegelijk, met de dagen onder elkaar. **Veeg opzij** voor de vorige of volgende maand, of tik bovenaan op een maand.
+- De kleuren staan **onderaan**, binnen bereik van je duim.
+- **Tik** op een dag om één vakje te kleuren.
+- **Houd een dag even vast** (je voelt een trilling op Android) en **sleep** om meerdere dagen of meerdere gezinsleden in één keer te kleuren.
+- Gewoon vegen scrollt, ook als er een kleur gekozen is.
+- Na elke wijziging verschijnt een melding met **Ongedaan**.
+- Onder **Meer** vind je Periode, Herhaling, de pdf's, de automatische feestdagen en vakanties, back-up en uitloggen.
+- Een pdf opent het deelmenu van je gsm: bewaar hem in Bestanden, druk af of stuur hem door.
+
+**Als app op je beginscherm**
+- **iPhone (Safari):** tik op de deelknop (vierkant met pijl) → **Zet op beginscherm**.
+- **Android (Chrome):** tik op ⋮ → **Toevoegen aan startscherm** of **App installeren**.
+
+De kalender krijgt dan een eigen icoon en opent zonder adresbalk, net als een gewone app.
 
 ---
 
