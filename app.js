@@ -16,11 +16,11 @@ const COLORS = {
   feest: { name: 'Feestdag',             short: 'Feestdag', hex: '#F7E27A' },
   // only: bij welke gezinsleden de kleur mag (weglaten = bij iedereen)
   vak:   { name: 'Vakantie – geen opvang', short: 'Geen opvang', hex: '#F8CFDB', only: ['ila', 'ell'] },
-  vakd:  { name: 'Vakantie – opvang (M&P / O&O / Wij)', short: 'Opvang', hex: '#E0709A', light: true, only: ['ila', 'ell'] },
+  vakd:  { name: 'Vakantie – opvang (M&P / O&O / Wij / Kamp)', short: 'Opvang', hex: '#E0709A', light: true, only: ['ila', 'ell'] },
   silke: { name: 'Vrij / werk Silke',    short: 'Silke',    hex: '#F8B878', only: ['mama'] },
   kjell: { name: 'Vrij / werk Kjell',    short: 'Kjell',    hex: '#8EC1EA', only: ['papa'] },
 };
-const LABELS = ['M&P', 'O&O', 'Wij']; // afkortingen voor donkerroze (opvang)
+const LABELS = ['M&P', 'O&O', 'Wij', 'Kamp']; // afkortingen voor donkerroze (opvang)
 const DATA_PATH = 'data.json';
 const PBKDF2_ITER = 600000;
 
@@ -142,16 +142,28 @@ function resolveBase(s, m) { // zonder handmatige aanpassing; feestdag > herhali
   if (st.autoVak && !we && MEMBERS.find(x => x.id === m)?.kid && vacations(y).has(s)) return { c: 'vak', l: '', src: 'auto', why: vacations(y).get(s) };
   return null;
 }
-function resolve(s, m) {
+// Zijn Silke (oranje) of Kjell (blauw) vrij op deze dag?
+const FREE_COLORS = ['silke', 'kjell'];
+function parentFree(s) {
+  return MEMBERS.filter(m => !m.kid).some(m => FREE_COLORS.includes(resolveOwn(s, m.id)?.c));
+}
+function resolveOwn(s, m) { // eigen kleur van het vakje, zonder de automatische "Wij"
   const v = S.data.cells[s + '|' + m];
-  if (v !== undefined) return v.c && allowed(v.c, m) ? { c: v.c, l: v.l || '', src: 'hand' } : null;
+  if (v !== undefined) return v.c && allowed(v.c, m) ? { c: v.c, l: v.l || '', src: 'hand', keep: !!v.keep } : null;
   return resolveBase(s, m);
 }
+const WIJ = 'Wij';
+function withWij(r, s, m) { // schoolvrije dag (lichtroze) + ouder vrij = opvang "Wij"
+  if (r && r.c === 'vak' && !r.keep && isKid(m) && parentFree(s)) return { c: 'vakd', l: WIJ, src: 'wij' };
+  return r;
+}
+function resolve(s, m) { return withWij(resolveOwn(s, m), s, m); }
 function setCell(s, m, c, l) {
   if (!allowed(c, m)) return false;
-  const k = s + '|' + m, b = resolveBase(s, m);
-  if (!c) { if (b) S.data.cells[k] = { c: null }; else delete S.data.cells[k]; return true; }
-  if (b && b.c === c && (b.l || '') === (l || '')) delete S.data.cells[k];
+  const k = s + '|' + m, auto = withWij(resolveBase(s, m), s, m);
+  if (!c) { if (auto) S.data.cells[k] = { c: null }; else delete S.data.cells[k]; return true; }
+  if (c === 'vak' && isKid(m) && parentFree(s)) { S.data.cells[k] = { c: 'vak', keep: 1 }; return true; } // bewust "geen opvang"
+  if (auto && auto.c === c && (auto.l || '') === (l || '')) delete S.data.cells[k];
   else S.data.cells[k] = l ? { c, l } : { c };
   return true;
 }
@@ -619,7 +631,7 @@ async function dayDialog(s) {
   const y = +s.slice(0, 4), info = [holidays(y).get(s), vacations(y).get(s)].filter(Boolean);
   const rows = MEMBERS.map(m => {
     const v = resolve(s, m.id);
-    const src = v ? { hand: '', repeat: ' (herhaling)', auto: ' (automatisch)' }[v.src] : '';
+    const src = v ? { hand: '', repeat: ' (herhaling)', auto: ' (automatisch)', wij: ' (automatisch: Silke of Kjell vrij)' }[v.src] : '';
     return `<div class="dayrow"><b>${esc(m.name)}</b><span>${v ? `<i class="sw2" style="background:${COLORS[v.c].hex};vertical-align:-3px"></i> ${esc(COLORS[v.c].name)}${v.l ? ' · <b>' + esc(v.l) + '</b>' : ''}<span class="muted">${src}</span>` : '<span class="muted">–</span>'}</span></div>`;
   }).join('');
   const notes = S.data.notes.filter(n => n.from <= s && n.to >= s);
