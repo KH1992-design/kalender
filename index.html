@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Caveat:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=12">
 <style id="restrictCss"></style>
 </head>
 <body>
@@ -81,6 +81,10 @@
       <button class="yearpill" id="thisYear" title="Naar dit jaar"></button>
       <button class="iconbtn" id="nextYear" aria-label="Volgend jaar">›</button>
     </div>
+    <div class="viewtoggle" id="viewToggle" role="group" aria-label="Weergave">
+      <button class="seg" data-v="year">Jaar</button>
+      <button class="seg" data-v="month">Maand</button>
+    </div>
     <div class="status" id="status" aria-live="polite"><i></i><span>Laden…</span></div>
   </header>
 
@@ -135,6 +139,6 @@
 
 <script src="config.js"></script>
 <script src="lib/jspdf.umd.min.js" defer></script>
-<script src="app.js" defer></script>
+<script src="app.js?v=12" defer></script>
 </body>
 </html>

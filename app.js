@@ -4,6 +4,13 @@
  */
 {
 'use strict';
+addEventListener('error', e => {
+  if (document.getElementById('crash')) return;
+  const d = document.createElement('div'); d.id = 'crash';
+  d.style.cssText = 'position:fixed;inset:auto 12px 12px 12px;z-index:99;background:#c0392b;color:#fff;padding:14px 16px;border-radius:14px;font:600 15px/1.4 system-ui,sans-serif';
+  d.textContent = 'Er liep iets mis bij het laden. Vernieuw de pagina (op de computer Ctrl+Shift+R) of open ze in een privévenster. Blijft dit? Controleer of index.html, app.js en style.css allemaal de nieuwste versie zijn.';
+  document.body.append(d);
+});
 
 /* ================= INSTELLINGEN (hier kan je namen en kleuren aanpassen) ================= */
 const MEMBERS = [
@@ -51,6 +58,7 @@ const shownColors = () => Object.values(COLORS).filter(c => !c.only || c.only.so
 
 /* ================= HULPJES ================= */
 const $ = s => document.querySelector(s);
+const on = (sel, ev, fn, opt) => { const el = document.querySelector(sel); if (el) el.addEventListener(ev, fn, opt); }; // ontbrekend element = geen fout
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad = n => String(n).padStart(2, '0');
 const iso = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`;
@@ -317,7 +325,7 @@ async function poll() {
     setStatus('ok', 'Opgeslagen');
   } catch (e) { if (e.status === 401) setStatus('bad', 'Sleutel ongeldig of verlopen'); }
 }
-$('#status').addEventListener('click', () => { if ($('#status').classList.contains('bad')) save(); });
+on('#status', 'click', () => { if ($('#status').classList.contains('bad')) save(); });
 addEventListener('beforeunload', e => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ================= ONGEDAAN MAKEN ================= */
@@ -325,7 +333,7 @@ function pushUndo() { if (VIEW) return;
    S.undo.push(JSON.stringify(S.data)); if (S.undo.length > 60) S.undo.shift(); updUndo(); }
 function updUndo() { $('#undoBtn').disabled = !S.undo.length; }
 function undo() { if (!S.undo.length) return; S.data = JSON.parse(S.undo.pop()); updUndo(); render(); changed(); toast('Ongedaan gemaakt'); }
-$('#undoBtn').addEventListener('click', undo);
+on('#undoBtn', 'click', undo);
 addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey && !$('#dlg').open && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName)) { e.preventDefault(); undo(); }
 });
@@ -352,20 +360,20 @@ function renderTools() {
   $('#labelPick').innerHTML = '<span class="muted small">Afkorting:</span>' + labs.map(l => `<button class="seg" data-label="${esc(l)}" aria-pressed="${l === cl}">${esc(l)}</button>`).join('');
   document.body.classList.toggle('painting', S.tool !== 'view');
   const off = COLORS[S.tool]?.only ? MEMBERS.filter(m => !allowed(S.tool, m.id)).map(m => `#gridWrap .d[data-m="${m.id}"]`) : [];
-  $('#restrictCss').textContent = off.length ? `${off.join(',')}{cursor:not-allowed;opacity:.45}${off.map(x => x + '.sel').join(',')}{box-shadow:none;filter:none}` : '';
+  if ($('#restrictCss')) $('#restrictCss').textContent = off.length ? `${off.join(',')}{cursor:not-allowed;opacity:.45}${off.map(x => x + '.sel').join(',')}{box-shadow:none;filter:none}` : '';
   const h = {
     view: 'Tik op een dag om de details te zien, het label te wijzigen of notities te bewerken.',
     gom: 'Sleep over dagen om de kleur weg te halen – ook automatische feestdagen en vakanties.',
     note: 'Sleep over de dagen (en gezinsleden) waarvoor je een notitie wil schrijven.',
   }[S.tool] || `Sleep over de dagen om ze “${COLORS[S.tool].name}” te kleuren${labelsOf(S.tool).length ? ` met afkorting ${curLabel(S.tool)}` : ''}. ${COLORS[S.tool].only ? ` Kan enkel bij ${onlyNames(S.tool)}.` : ''} Shift-klik duidt een hele reeks aan.`;
   $('#toolHint').textContent = h;
-  $('#mHint').textContent = S.tool === 'view' ? 'Tik op een dag voor details · veeg opzij voor een andere maand'
+  if ($('#mHint')) $('#mHint').textContent = S.tool === 'view' ? 'Tik op een dag voor details · veeg opzij voor een andere maand'
     : S.tool === 'note' ? 'Houd een dag vast en sleep om een notitie te maken'
     : `Tik = 1 dag · vasthouden en slepen = meer dagen${COLORS[S.tool]?.only ? ' · ' + onlyNames(S.tool) : ''}`;
   if (isMobile()) requestAnimationFrame(setTb);
 }
-$('#tools').addEventListener('click', e => { const b = e.target.closest('.tool'); if (b) { S.tool = b.dataset.tool; renderTools(); } });
-$('#labelPick').addEventListener('click', e => { const b = e.target.closest('.seg'); if (b) { S.labels[S.tool] = b.dataset.label; renderTools(); } });
+on('#tools', 'click', e => { const b = e.target.closest('.tool'); if (b) { S.tool = b.dataset.tool; renderTools(); } });
+on('#labelPick', 'click', e => { const b = e.target.closest('.seg'); if (b) { S.labels[S.tool] = b.dataset.label; renderTools(); } });
 
 function renderLegend() {
   $('#legend').innerHTML = shownColors().map(c => `<span><i style="background:${c.hex}"></i>${esc(c.name)}</span>`).join('') +
@@ -454,7 +462,7 @@ function render() {
 }
 let lastMob = null;
 try { S.view = localStorage.getItem('gp.view') === 'month' ? 'month' : 'year'; } catch { S.view = 'year'; }
-$('#viewToggle').addEventListener('click', e => {
+on('#viewToggle', 'click', e => {
   const b = e.target.closest('[data-v]'); if (!b) return;
   S.view = b.dataset.v; try { localStorage.setItem('gp.view', S.view); } catch {}
   if (S.view === 'month' && S.year === new Date().getFullYear() && !render.picked) S.month = new Date().getMonth();
@@ -470,11 +478,11 @@ const setTb = () => {
   st.setProperty('--bb', (mob ? $('#toolbar').offsetHeight : 0) + 'px');
 };
 addEventListener('resize', () => { const m = isMobile(); if (m !== lastMob) { lastMob = m; render(); } setTb(); });
-$('#monthTabs').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) { S.month = +b.dataset.m; render.picked = true; render(); } });
-$('#prevYear').addEventListener('click', () => { S.year--; render(); });
-$('#nextYear').addEventListener('click', () => { S.year++; render(); });
-$('#thisYear').addEventListener('click', () => { S.year = new Date().getFullYear(); S.month = new Date().getMonth(); render(); scrollToToday(); });
-$('#gridWrap').addEventListener('click', e => { const th = e.target.closest('th.mon'); if (th) { S.month = +th.dataset.month; render.picked = true; if (S.view === 'year') { S.view = 'month'; try { localStorage.setItem('gp.view', 'month'); } catch {} } render(); } });
+on('#monthTabs', 'click', e => { const b = e.target.closest('[data-m]'); if (b) { S.month = +b.dataset.m; render.picked = true; render(); } });
+on('#prevYear', 'click', () => { S.year--; render(); });
+on('#nextYear', 'click', () => { S.year++; render(); });
+on('#thisYear', 'click', () => { S.year = new Date().getFullYear(); S.month = new Date().getMonth(); render(); scrollToToday(); });
+on('#gridWrap', 'click', e => { const th = e.target.closest('th.mon'); if (th) { S.month = +th.dataset.month; render.picked = true; if (S.view === 'year') { S.view = 'month'; try { localStorage.setItem('gp.view', 'month'); } catch {} } render(); } });
 function shiftMonth(n) {
   let m = S.month + n, y = S.year;
   if (m < 0) { m = 11; y--; } else if (m > 11) { m = 0; y++; }
@@ -615,7 +623,7 @@ function toggleLabelRow(b, colorName, rowId) {
 }
 
 /* --- Periode --- */
-$('#periodBtn').addEventListener('click', async () => {
+on('#periodBtn', 'click', async () => {
   const t = todayIso(), def = S.tool in COLORS || S.tool === 'gom' ? (S.tool === 'gom' ? '' : S.tool) : 'vak';
   const r = await openDlg('Periode aanduiden', `
     <div class="two"><label class="field"><span>Van</span><input type="date" id="pFrom" value="${t}"></label>
@@ -646,7 +654,7 @@ $('#periodBtn').addEventListener('click', async () => {
 });
 
 /* --- Herhaling --- */
-$('#repeatBtn').addEventListener('click', repeatDialog);
+on('#repeatBtn', 'click', repeatDialog);
 function repeatText(r) {
   return `${memberName(r.m)} · ${COLORS[r.c].short}${r.l ? ' ' + r.l : ''} · ${+r.step === 2 ? 'om de week' : 'elke'} ${WD_LONG[r.wd]} · ${fmtShort(r.from)} – ${fmtShort(r.to)}`;
 }
@@ -715,7 +723,7 @@ async function dayDialog(s) {
 }
 
 /* ================= MEER (gsm) ================= */
-$('#moreBtn').addEventListener('click', async () => {
+on('#moreBtn', 'click', async () => {
   const st = S.data.settings;
   const it = (v, ic, t, dis) => `<button class="menuitem" value="${v}" ${dis ? 'disabled' : ''}><span>${ic}</span>${t}</button>`;
   const r = await openDlg('Meer', `<div class="sheetlist">
@@ -743,7 +751,7 @@ $('#moreBtn').addEventListener('click', async () => {
 
 /* ================= MENU ================= */
 const menu = $('#menu');
-$('#menuBtn').addEventListener('click', e => {
+on('#menuBtn', 'click', e => {
   e.stopPropagation();
   if (!menu.hidden) { menu.hidden = true; return; }
   $('#optFeest').checked = S.data.settings.autoFeest; $('#optVak').checked = S.data.settings.autoVak;
@@ -752,12 +760,12 @@ $('#menuBtn').addEventListener('click', e => {
   menu.style.top = (r.bottom + 8 + menu.offsetHeight > innerHeight ? Math.max(8, r.top - menu.offsetHeight - 8) : r.bottom + 8) + 'px'; menu.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w)) + 'px';
 });
 document.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target)) menu.hidden = true; });
-$('#optFeest').addEventListener('change', e => { pushUndo(); S.data.settings.autoFeest = e.target.checked; render(); changed(); });
-$('#optVak').addEventListener('change', e => { pushUndo(); S.data.settings.autoVak = e.target.checked; render(); changed(); });
+on('#optFeest', 'change', e => { pushUndo(); S.data.settings.autoFeest = e.target.checked; render(); changed(); });
+on('#optVak', 'change', e => { pushUndo(); S.data.settings.autoVak = e.target.checked; render(); changed(); });
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }
-$('#backupBtn').addEventListener('click', () => { menu.hidden = true; download(new Blob([JSON.stringify(S.data, null, 1)], { type: 'application/json' }), `gezinsplanner-backup-${todayIso()}.json`); });
-$('#restoreBtn').addEventListener('click', () => { menu.hidden = true; $('#restoreFile').click(); });
-$('#restoreFile').addEventListener('change', async e => {
+on('#backupBtn', 'click', () => { menu.hidden = true; download(new Blob([JSON.stringify(S.data, null, 1)], { type: 'application/json' }), `gezinsplanner-backup-${todayIso()}.json`); });
+on('#restoreBtn', 'click', () => { menu.hidden = true; $('#restoreFile').click(); });
+on('#restoreFile', 'change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   if ($('#dlg').open) { $('#dlg').close(); await new Promise(r => setTimeout(r, 60)); }
   let d; try { d = JSON.parse(await f.text()); if (!d.cells) throw 0; } catch { return toast('Dit is geen geldige back-up'); }
@@ -765,7 +773,7 @@ $('#restoreFile').addEventListener('change', async e => {
   if (r !== 'ok') return;
   pushUndo(); S.data = normalize(d); migrate(S.data); render(); changed(); toast('Back-up teruggezet', true);
 });
-$('#logoutBtn').addEventListener('click', () => { try { localStorage.removeItem('gp.session'); sessionStorage.removeItem('gp.session'); } catch {} location.reload(); });
+on('#logoutBtn', 'click', () => { try { localStorage.removeItem('gp.session'); sessionStorage.removeItem('gp.session'); } catch {} location.reload(); });
 
 /* ================= PDF ================= */
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
@@ -890,8 +898,8 @@ function pdfMonth(m) {
   pdfLegend(doc, bottom + 7);
   savePdf(doc, `${MONTHS[m]}-${y0}.pdf`);
 }
-$('#pdfYearBtn').addEventListener('click', pdfYear);
-$('#pdfMonthBtn').addEventListener('click', async () => {
+on('#pdfYearBtn', 'click', pdfYear);
+on('#pdfMonthBtn', 'click', async () => {
   if (isMobile() || S.view === 'month') return pdfMonth(S.month);
   const r = await openDlg('PDF van een maand', `<p class="muted small">${S.year}</p><div class="chips">${MONTHS.map((n, i) => `<label class="chip"><input type="radio" name="pm" value="${i}" ${i === S.month ? 'checked' : ''}>${n}</label>`).join('')}</div>`,
     [{ id: '', label: 'Annuleren', cls: 'ghost' }, { id: 'ok', label: 'PDF maken', cls: 'primary' }]);
@@ -927,9 +935,9 @@ async function setupSubmit(e) {
   } catch (x) { err.textContent = x.message; }
   finally { btn.disabled = false; btn.textContent = 'Verbinding testen en config maken'; }
 }
-$('#setupForm').addEventListener('submit', setupSubmit);
-$('#suCopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText($('#suCode').value); toast('Gekopieerd'); } catch { $('#suCode').select(); toast('Selecteer en kopieer de tekst'); } });
-$('#suDl').addEventListener('click', () => download(new Blob([$('#suCode').value], { type: 'text/javascript' }), 'config.js'));
+on('#setupForm', 'submit', setupSubmit);
+on('#suCopy', 'click', async () => { try { await navigator.clipboard.writeText($('#suCode').value); toast('Gekopieerd'); } catch { $('#suCode').select(); toast('Selecteer en kopieer de tekst'); } });
+on('#suDl', 'click', () => download(new Blob([$('#suCode').value], { type: 'text/javascript' }), 'config.js'));
 
 /* ================= INLOGGEN & OPSTARTEN ================= */
 const show = id => ['#lock', '#setup', '#app'].forEach(s => $(s).hidden = s !== id);
@@ -954,7 +962,7 @@ async function startApp(cfg) {
   setInterval(poll, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 }
-$('#lockForm').addEventListener('submit', async e => {
+on('#lockForm', 'submit', async e => {
   e.preventDefault();
   const btn = $('#lockBtn'), err = $('#lockErr'); err.textContent = ''; btn.disabled = true; btn.textContent = 'Openen…';
   try {
