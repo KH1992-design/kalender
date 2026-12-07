@@ -1,0 +1,811 @@
+/* Gezinsplanner — jaarkalender voor het gezin
+ * Gegevens staan in een privé GitHub-repo (data.json). De toegangssleutel staat
+ * versleuteld in config.js en wordt alleen met het gezinswachtwoord ontgrendeld.
+ */
+{
+'use strict';
+
+/* ================= INSTELLINGEN (hier kan je namen en kleuren aanpassen) ================= */
+const MEMBERS = [
+  { id: 'mama', name: 'Silke', color: 'var(--m-mama)' },
+  { id: 'papa', name: 'Kjell', color: 'var(--m-papa)' },
+  { id: 'ila',  name: 'Ila',  color: 'var(--m-ila)', kid: true },
+  { id: 'ell',  name: 'Ell',  color: 'var(--m-ell)', kid: true },
+];
+const COLORS = {
+  feest: { name: 'Feestdag',             short: 'Feestdag', hex: '#F7E27A' },
+  // only: bij welke gezinsleden de kleur mag (weglaten = bij iedereen)
+  vak:   { name: 'Vakantie – geen opvang', short: 'Geen opvang', hex: '#F8CFDB', only: ['ila', 'ell'] },
+  vakd:  { name: 'Vakantie – opvang (M&P / O&O / Wij)', short: 'Opvang', hex: '#E0709A', light: true, only: ['ila', 'ell'] },
+  silke: { name: 'Vrij / werk Silke',    short: 'Silke',    hex: '#F8B878', only: ['mama'] },
+  kjell: { name: 'Vrij / werk Kjell',    short: 'Kjell',    hex: '#8EC1EA', only: ['papa'] },
+};
+const LABELS = ['M&P', 'O&O', 'Wij']; // afkortingen voor donkerroze (opvang)
+const DATA_PATH = 'data.json';
+const PBKDF2_ITER = 600000;
+
+const MONTHS = ['Januari','Februari','Maart','April','Mei','Juni','Juli','Augustus','September','Oktober','November','December'];
+const WD_SHORT = ['ma','di','wo','do','vr','za','zo'];
+const WD_LONG = ['maandag','dinsdag','woensdag','donderdag','vrijdag','zaterdag','zondag'];
+
+/* ================= HULPJES ================= */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = n => String(n).padStart(2, '0');
+const iso = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`;
+const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const toIso = dt => iso(dt.getFullYear(), dt.getMonth(), dt.getDate());
+const addDays = (dt, n) => new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + n);
+const dow = dt => (dt.getDay() + 6) % 7; // ma=0 … zo=6
+const dim = (y, m) => new Date(y, m + 1, 0).getDate();
+const todayIso = () => toIso(new Date());
+const clone = o => JSON.parse(JSON.stringify(o));
+const uid = () => Math.random().toString(36).slice(2, 10);
+const fmtLong = s => { const d = parse(s); return `${WD_LONG[dow(d)]} ${d.getDate()} ${MONTHS[d.getMonth()].toLowerCase()} ${d.getFullYear()}`; };
+const fmtShort = s => { const d = parse(s); return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`; };
+const memberName = id => MEMBERS.find(m => m.id === id)?.name || id;
+const isMobile = () => matchMedia('(max-width:760px)').matches;
+const isKid = id => !!MEMBERS.find(m => m.id === id)?.kid;
+const allowed = (c, m) => !c || !COLORS[c]?.only || COLORS[c].only.includes(m);
+const onlyNames = c => MEMBERS.filter(m => allowed(c, m.id)).map(m => m.name).join(' en ');
+const notAllowedMsg = c => `${COLORS[c].short} kan enkel bij ${onlyNames(c)}`;
+
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+/* ================= FEESTDAGEN & SCHOOLVAKANTIES ================= */
+function easter(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4,
+    f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30,
+    i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451),
+    mo = Math.floor((h + l - 7 * m + 114) / 31), da = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(y, mo - 1, da);
+}
+const holCache = {}, vacCache = {};
+function holidays(y) { // Belgische wettelijke feestdagen
+  if (holCache[y]) return holCache[y];
+  const e = easter(y), map = new Map();
+  const add = (dt, n) => map.set(toIso(dt), n);
+  add(new Date(y, 0, 1), 'Nieuwjaar');
+  add(addDays(e, 1), 'Paasmaandag');
+  add(new Date(y, 4, 1), 'Dag van de Arbeid');
+  add(addDays(e, 39), 'O.L.H.-Hemelvaart');
+  add(addDays(e, 50), 'Pinkstermaandag');
+  add(new Date(y, 6, 21), 'Nationale feestdag');
+  add(new Date(y, 7, 15), 'O.L.V.-Hemelvaart');
+  add(new Date(y, 10, 1), 'Allerheiligen');
+  add(new Date(y, 10, 11), 'Wapenstilstand');
+  add(new Date(y, 11, 25), 'Kerstmis');
+  return holCache[y] = map;
+}
+function schoolYear(Y, map) { // Vlaamse vakantieregeling, schooljaar sept Y – aug Y+1
+  const range = (start, n, name) => { for (let i = 0; i < n; i++) map.set(toIso(addDays(start, i)), name); };
+  const nov1 = new Date(Y, 10, 1), dn = dow(nov1);
+  range(dn === 6 ? addDays(nov1, 1) : addDays(nov1, -dn), 7, 'Herfstvakantie');
+  const x = new Date(Y, 11, 25), dx = dow(x);
+  range(dx >= 5 ? addDays(x, 7 - dx) : addDays(x, -dx), 14, 'Kerstvakantie');
+  const e = easter(Y + 1);
+  range(addDays(e, 1 - 49), 7, 'Krokusvakantie');
+  let ps;
+  if (e.getMonth() === 2) ps = addDays(e, 1);
+  else if (e.getMonth() === 3 && e.getDate() > 15) ps = addDays(e, -13);
+  else { ps = new Date(Y + 1, 3, 1); while (dow(ps) !== 0) ps = addDays(ps, 1); }
+  range(ps, 14, 'Paasvakantie');
+  range(addDays(e, 39), 2, 'Hemelvaart (brugdag)');
+  range(new Date(Y + 1, 6, 1), 62, 'Zomervakantie');
+}
+function vacations(y) {
+  if (vacCache[y]) return vacCache[y];
+  const map = new Map(); schoolYear(y - 1, map); schoolYear(y, map);
+  return vacCache[y] = map;
+}
+
+/* ================= TOESTAND ================= */
+const S = {
+  cfg: null, data: null, base: null, sha: null,
+  year: new Date().getFullYear(), month: new Date().getMonth(),
+  tool: 'view', label: 'M&P', undo: [],
+  dirty: false, saving: false, again: false, timer: 0,
+};
+const emptyData = () => ({ version: 1, cells: {}, notes: [], repeats: [], settings: { autoFeest: true, autoVak: true } });
+function normalize(d) {
+  const n = emptyData();
+  if (d && typeof d === 'object') {
+    if (d.cells && typeof d.cells === 'object') n.cells = d.cells;
+    if (Array.isArray(d.notes)) n.notes = d.notes.filter(x => x && x.id && x.from && x.to);
+    if (Array.isArray(d.repeats)) n.repeats = d.repeats.filter(x => x && x.id && COLORS[x.c]);
+    if (d.settings) Object.assign(n.settings, d.settings);
+  }
+  return n;
+}
+
+/* ================= KLEUR VAN EEN VAKJE ================= */
+function repeatHits(r, s) {
+  if (s < r.from || s > r.to) return false;
+  const d = parse(s); if (dow(d) !== +r.wd) return false;
+  if ((+r.step || 1) === 1) return true;
+  const a = addDays(parse(r.from), -dow(parse(r.from)));
+  const weeks = Math.round((addDays(d, -dow(d)) - a) / 864e5 / 7);
+  return weeks % (+r.step) === 0;
+}
+function resolveBase(s, m) { // zonder handmatige aanpassing; feestdag > herhaling > schoolvakantie
+  const y = +s.slice(0, 4), st = S.data.settings;
+  if (st.autoFeest && holidays(y).has(s)) return { c: 'feest', l: '', src: 'auto', why: holidays(y).get(s) };
+  for (let i = S.data.repeats.length - 1; i >= 0; i--) {
+    const r = S.data.repeats[i];
+    if (r.m === m && allowed(r.c, m) && repeatHits(r, s)) return { c: r.c, l: r.l || '', src: 'repeat' };
+  }
+  if (st.autoVak && MEMBERS.find(x => x.id === m)?.kid && vacations(y).has(s)) return { c: 'vak', l: '', src: 'auto', why: vacations(y).get(s) };
+  return null;
+}
+function resolve(s, m) {
+  const v = S.data.cells[s + '|' + m];
+  if (v !== undefined) return v.c && allowed(v.c, m) ? { c: v.c, l: v.l || '', src: 'hand' } : null;
+  return resolveBase(s, m);
+}
+function setCell(s, m, c, l) {
+  if (!allowed(c, m)) return false;
+  const k = s + '|' + m, b = resolveBase(s, m);
+  if (!c) { if (b) S.data.cells[k] = { c: null }; else delete S.data.cells[k]; return true; }
+  if (b && b.c === c && (b.l || '') === (l || '')) delete S.data.cells[k];
+  else S.data.cells[k] = l ? { c, l } : { c };
+  return true;
+}
+
+/* ================= VERSLEUTELING ================= */
+const te = new TextEncoder(), td = new TextDecoder();
+const b64 = buf => { let s = ''; new Uint8Array(buf).forEach(b => s += String.fromCharCode(b)); return btoa(s); };
+const unb64 = s => Uint8Array.from(atob(s.replace(/\s/g, '')), c => c.charCodeAt(0));
+async function deriveKey(pw, salt, iter) {
+  const k = await crypto.subtle.importKey('raw', te.encode(pw), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, k, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function encryptCfg(obj, pw) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(pw, salt, PBKDF2_ITER);
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, te.encode(JSON.stringify(obj)));
+  return { v: 1, i: PBKDF2_ITER, salt: b64(salt), iv: b64(iv), ct: b64(ct) };
+}
+async function decryptCfg(c, pw) {
+  const key = await deriveKey(pw, unb64(c.salt), c.i || PBKDF2_ITER);
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(c.iv) }, key, unb64(c.ct));
+  return JSON.parse(td.decode(pt));
+}
+
+/* ================= GITHUB ================= */
+class GhError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+async function gh(cfg, method, path, body) {
+  let res;
+  try {
+    res = await fetch(`https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}${path}`, {
+      method, cache: 'no-store',
+      headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${cfg.token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch (e) { throw new GhError(0, 'Geen verbinding'); }
+  if (!res.ok) { let m = ''; try { m = (await res.json()).message; } catch {} throw new GhError(res.status, m || res.statusText); }
+  return res.status === 204 ? null : res.json();
+}
+async function ghLoad(cfg) {
+  try {
+    const r = await gh(cfg, 'GET', `/contents/${DATA_PATH}?t=${Date.now()}`);
+    return { data: normalize(JSON.parse(td.decode(unb64(r.content)))), sha: r.sha };
+  } catch (e) { if (e.status === 404) return { data: emptyData(), sha: null }; throw e; }
+}
+async function ghSave(cfg, data, sha, msg) {
+  const body = { message: msg || 'Kalender bijgewerkt', content: b64(te.encode(JSON.stringify(data, null, 1))) };
+  if (sha) body.sha = sha;
+  const r = await gh(cfg, 'PUT', `/contents/${DATA_PATH}`, body);
+  return r.content.sha;
+}
+
+/* ================= SYNCHRONISEREN ================= */
+function setStatus(kind, text) { const s = $('#status'); s.className = 'status ' + kind; s.querySelector('span').textContent = text; }
+function diff(a, b) {
+  const p = { cells: {}, notes: {}, repeats: {}, settings: null };
+  for (const k of new Set([...Object.keys(a.cells), ...Object.keys(b.cells)]))
+    if (JSON.stringify(a.cells[k]) !== JSON.stringify(b.cells[k])) p.cells[k] = b.cells[k] ?? null;
+  for (const key of ['notes', 'repeats']) {
+    const am = new Map(a[key].map(x => [x.id, x])), bm = new Map(b[key].map(x => [x.id, x]));
+    for (const id of new Set([...am.keys(), ...bm.keys()]))
+      if (JSON.stringify(am.get(id)) !== JSON.stringify(bm.get(id))) p[key][id] = bm.get(id) ?? null;
+  }
+  if (JSON.stringify(a.settings) !== JSON.stringify(b.settings)) p.settings = b.settings;
+  return p;
+}
+const emptyPatch = p => !Object.keys(p.cells).length && !Object.keys(p.notes).length && !Object.keys(p.repeats).length && !p.settings;
+function applyPatch(r, p) {
+  const d = clone(r);
+  for (const [k, v] of Object.entries(p.cells)) { if (v === null) delete d.cells[k]; else d.cells[k] = v; }
+  for (const key of ['notes', 'repeats']) for (const [id, v] of Object.entries(p[key])) {
+    const i = d[key].findIndex(x => x.id === id);
+    if (v === null) { if (i >= 0) d[key].splice(i, 1); } else if (i >= 0) d[key][i] = v; else d[key].push(v);
+  }
+  if (p.settings) d.settings = p.settings;
+  return d;
+}
+function changed() {
+  S.dirty = true; setStatus('busy', 'Opslaan…');
+  clearTimeout(S.timer); S.timer = setTimeout(save, 1200);
+}
+async function save() {
+  if (S.saving) { S.again = true; return; }
+  S.saving = true;
+  try {
+    for (let tries = 0; tries < 5; tries++) {
+      const snap = clone(S.data);
+      if (emptyPatch(diff(S.base, snap))) { S.dirty = false; break; }
+      try {
+        S.sha = await ghSave(S.cfg, snap, S.sha);
+        S.base = snap;
+        if (emptyPatch(diff(S.base, S.data))) { S.dirty = false; break; }
+      } catch (e) {
+        if (e.status === 409 || e.status === 422) { // iemand anders heeft intussen bewaard: samenvoegen
+          const p = diff(S.base, S.data), r = await ghLoad(S.cfg);
+          S.base = r.data; S.sha = r.sha; S.data = applyPatch(r.data, p); render();
+          continue;
+        }
+        throw e;
+      }
+    }
+    setStatus(S.dirty ? 'busy' : 'ok', S.dirty ? 'Opslaan…' : 'Opgeslagen');
+  } catch (e) {
+    if (e.status === 401) setStatus('bad', 'Sleutel ongeldig of verlopen');
+    else if (e.status === 403 || e.status === 404) setStatus('bad', 'Geen schrijfrechten op de repo');
+    else setStatus('bad', 'Niet opgeslagen – opnieuw proberen');
+    clearTimeout(S.timer); S.timer = setTimeout(save, 15000);
+  } finally {
+    S.saving = false;
+    if (S.again) { S.again = false; save(); }
+  }
+}
+async function poll() {
+  if (!S.cfg || S.dirty || S.saving || document.hidden) return;
+  try {
+    const r = await ghLoad(S.cfg);
+    if (S.dirty || S.saving) return;
+    if (r.sha !== S.sha) { S.data = r.data; S.base = clone(r.data); S.sha = r.sha; S.undo = []; updUndo(); render(); toast('Kalender bijgewerkt met wijzigingen van een ander toestel'); }
+    setStatus('ok', 'Opgeslagen');
+  } catch (e) { if (e.status === 401) setStatus('bad', 'Sleutel ongeldig of verlopen'); }
+}
+$('#status').addEventListener('click', () => { if ($('#status').classList.contains('bad')) save(); });
+addEventListener('beforeunload', e => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+/* ================= ONGEDAAN MAKEN ================= */
+function pushUndo() { S.undo.push(JSON.stringify(S.data)); if (S.undo.length > 60) S.undo.shift(); updUndo(); }
+function updUndo() { $('#undoBtn').disabled = !S.undo.length; }
+function undo() { if (!S.undo.length) return; S.data = JSON.parse(S.undo.pop()); updUndo(); render(); changed(); toast('Ongedaan gemaakt'); }
+$('#undoBtn').addEventListener('click', undo);
+addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey && !$('#dlg').open && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName)) { e.preventDefault(); undo(); }
+});
+
+/* ================= GEREEDSCHAP ================= */
+const ICON = {
+  view: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  gom: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20H8l-5-5 10-10 8 8-7 7"/><path d="M7 10l7 7"/></svg>',
+  note: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>',
+};
+const TOOLS = [
+  { id: 'view', name: 'Bekijken', sw: `<span class="sw" style="background:var(--wk)">${ICON.view}</span>` },
+  ...Object.entries(COLORS).map(([id, c]) => ({ id, name: c.short, sw: `<span class="sw" style="background:${c.hex}"></span>` })),
+  { id: 'gom', name: 'Gom', sw: `<span class="sw" style="background:var(--paper)">${ICON.gom}</span>` },
+  { id: 'note', name: 'Notitie', sw: `<span class="sw" style="background:var(--paper)">${ICON.note}</span>` },
+];
+function renderTools() {
+  $('#tools').innerHTML = TOOLS.map(t => `<button class="tool" role="radio" data-tool="${t.id}" aria-checked="${S.tool === t.id}" title="${esc(COLORS[t.id]?.name || t.name)}">${t.sw}<span class="tn">${esc(t.name)}</span></button>`).join('');
+  $('#labelPick').hidden = S.tool !== 'vakd';
+  if (!$('#labelPick .seg')) $('#labelPick').insertAdjacentHTML('beforeend', LABELS.map(l => `<button class="seg" data-label="${esc(l)}">${esc(l)}</button>`).join(''));
+  document.querySelectorAll('#labelPick .seg').forEach(b => b.setAttribute('aria-pressed', b.dataset.label === S.label));
+  document.body.classList.toggle('painting', S.tool !== 'view');
+  const off = COLORS[S.tool]?.only ? MEMBERS.filter(m => !allowed(S.tool, m.id)).map(m => `#gridWrap .d[data-m="${m.id}"]`) : [];
+  $('#restrictCss').textContent = off.length ? `${off.join(',')}{cursor:not-allowed;opacity:.45}${off.map(x => x + '.sel').join(',')}{box-shadow:none;filter:none}` : '';
+  const h = {
+    view: 'Tik op een dag om de details te zien, het label te wijzigen of notities te bewerken.',
+    gom: 'Sleep over dagen om de kleur weg te halen – ook automatische feestdagen en vakanties.',
+    note: 'Sleep over de dagen (en gezinsleden) waarvoor je een notitie wil schrijven.',
+  }[S.tool] || `Sleep over de dagen om ze “${COLORS[S.tool].name}” te kleuren${S.tool === 'vakd' ? ` met afkorting ${S.label}` : ''}. ${COLORS[S.tool].only ? ` Kan enkel bij ${onlyNames(S.tool)}.` : ''} Shift-klik duidt een hele reeks aan.`;
+  $('#toolHint').textContent = h;
+}
+$('#tools').addEventListener('click', e => { const b = e.target.closest('.tool'); if (b) { S.tool = b.dataset.tool; renderTools(); } });
+$('#labelPick').addEventListener('click', e => { const b = e.target.closest('.seg'); if (b) { S.label = b.dataset.label; renderTools(); } });
+
+function renderLegend() {
+  $('#legend').innerHTML = Object.values(COLORS).map(c => `<span><i style="background:${c.hex}"></i>${esc(c.name)}</span>`).join('') +
+    '<span><i style="background:var(--wk)"></i>Weekend</span><span><i style="background:var(--none)"></i>Niet-bestaande dag</span>';
+}
+
+/* ================= KALENDER TEKENEN ================= */
+let cellMap = new Map(), anchor = null;
+function cellHtml(s, m, r, c, extra) {
+  const v = resolve(s, m), d = parse(s), we = dow(d) >= 5;
+  const cls = ['d', we && 'wk', v && 'c-' + v.c, s === todayIso() && 'today'].filter(Boolean).join(' ');
+  const why = v?.why ? ` · ${v.why}` : '';
+  const title = `${fmtLong(s)} · ${memberName(m)}${v ? ' · ' + COLORS[v.c].name + (v.l ? ' ' + v.l : '') + why : ''}`;
+  return `<td class="${cls}" data-r="${r}" data-c="${c}" data-d="${s}" data-m="${m}" title="${esc(title)}">${v?.l ? `<span class="lb">${esc(v.l)}</span>` : ''}${extra || ''}</td>`;
+}
+function noteOverlays(y, m, transposed) { // geeft map "datum|lid" -> html voor de notitievakjes
+  const out = {}, ms = iso(y, m, 1), me = iso(y, m, dim(y, m));
+  for (const n of S.data.notes) {
+    if (n.to < ms || n.from > me) continue;
+    const a = n.from < ms ? ms : n.from, b = n.to > me ? me : n.to;
+    const nd = parse(b).getDate() - parse(a).getDate() + 1;
+    const idx = MEMBERS.map((x, i) => n.members.includes(x.id) ? i : -1).filter(i => i >= 0);
+    const runs = []; for (const i of idx) { const r = runs[runs.length - 1]; if (r && r[1] === i - 1) r[1] = i; else runs.push([i, i]); }
+    for (const [i0, i1] of runs) {
+      const nm = i1 - i0 + 1, w = transposed ? nm : nd, h = transposed ? nd : nm;
+      const key = a + '|' + MEMBERS[i0].id;
+      out[key] = (out[key] || '') + `<div class="note" style="width:calc(${w * 100}% + ${w - 3}px);height:calc(${h * 100}% + ${h - 3}px)" title="${esc(n.text)}">${esc(n.text)}</div>`;
+    }
+  }
+  return out;
+}
+function renderYear() {
+  const y = S.year;
+  let h = '<table class="cal"><colgroup><col class="cm"><col class="cl">' + '<col>'.repeat(31) + '</colgroup><thead><tr><th>Maand</th><th>Lid</th>';
+  for (let d = 1; d <= 31; d++) h += `<th>${d}</th>`;
+  h += '</tr></thead><tbody>';
+  for (let m = 0; m < 12; m++) {
+    const n = dim(y, m), ov = noteOverlays(y, m, false);
+    MEMBERS.forEach((mb, i) => {
+      const r = m * MEMBERS.length + i;
+      h += `<tr class="${i === MEMBERS.length - 1 ? 'last' : ''}">`;
+      if (i === 0) h += `<th class="mon" rowspan="${MEMBERS.length}" data-month="${m}">${MONTHS[m]}</th>`;
+      h += `<th class="lid" style="--mc:${mb.color}">${esc(mb.name)}</th>`;
+      for (let d = 1; d <= 31; d++) {
+        if (d > n) { h += '<td class="d x"></td>'; continue; }
+        const s = iso(y, m, d);
+        h += cellHtml(s, mb.id, r, d, ov[s + '|' + mb.id]);
+      }
+      h += '</tr>';
+    });
+  }
+  return h + '</tbody></table>';
+}
+function renderMonth() {
+  const y = S.year, m = S.month, n = dim(y, m), ov = noteOverlays(y, m, true), t = todayIso();
+  let h = '<table class="mcal"><colgroup><col class="cd">' + '<col>'.repeat(MEMBERS.length) + '</colgroup><thead><tr><th></th>' +
+    MEMBERS.map(x => `<th style="--mc:${x.color}"><span></span>${esc(x.name)}</th>`).join('') + '</tr></thead><tbody>';
+  for (let d = 1; d <= n; d++) {
+    const s = iso(y, m, d), dd = parse(s);
+    h += `<tr class="${dow(dd) >= 5 ? 'wkr' : ''} ${s === t ? 'today' : ''}"><th class="day">${d}<small>${WD_SHORT[dow(dd)]}</small></th>`;
+    MEMBERS.forEach((mb, i) => { h += cellHtml(s, mb.id, d, i, ov[s + '|' + mb.id]); });
+    h += '</tr>';
+  }
+  return h + '</tbody></table>';
+}
+function render() {
+  if (!S.data) return;
+  $('#yearTitle').textContent = S.year;
+  $('#thisYear').textContent = S.year;
+  $('#subTitle').innerHTML = 'Gezinsplanner – ' + MEMBERS.map(m => esc(m.name)).join(' – ');
+  document.title = `Gezinsplanner ${S.year}`;
+  const mob = isMobile();
+  $('#monthTabs').innerHTML = MONTHS.map((n, i) => `<button role="tab" data-m="${i}" aria-selected="${i === S.month}">${n.slice(0, 3)}</button>`).join('');
+  $('#gridWrap').innerHTML = mob ? renderMonth() : renderYear();
+  cellMap = new Map();
+  document.querySelectorAll('#gridWrap td.d[data-d]').forEach(td => cellMap.set(td.dataset.r + ',' + td.dataset.c, td));
+  if (mob) $('#monthTabs [aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+}
+let lastMob = null;
+const setTb = () => document.documentElement.style.setProperty('--tb', (isMobile() ? 0 : $('#toolbar').offsetHeight) + 'px');
+addEventListener('resize', () => { setTb(); const m = isMobile(); if (m !== lastMob) { lastMob = m; render(); } });
+$('#monthTabs').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) { S.month = +b.dataset.m; render(); } });
+$('#prevYear').addEventListener('click', () => { S.year--; render(); });
+$('#nextYear').addEventListener('click', () => { S.year++; render(); });
+$('#thisYear').addEventListener('click', () => { S.year = new Date().getFullYear(); S.month = new Date().getMonth(); render(); });
+$('#gridWrap').addEventListener('click', e => { const th = e.target.closest('th.mon'); if (th) { S.month = +th.dataset.month; toast(`${MONTHS[S.month]} gekozen voor “PDF maand”`); } });
+
+/* ================= SELECTEREN MET SLEPEN ================= */
+let drag = null;
+function markSel(a, b) {
+  document.querySelectorAll('#gridWrap .d.sel').forEach(x => x.classList.remove('sel'));
+  const out = [];
+  const r1 = Math.min(a.r, b.r), r2 = Math.max(a.r, b.r), c1 = Math.min(a.c, b.c), c2 = Math.max(a.c, b.c);
+  for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) {
+    const td = cellMap.get(r + ',' + c); if (td) { td.classList.add('sel'); out.push({ d: td.dataset.d, m: td.dataset.m }); }
+  }
+  return out;
+}
+const rc = td => ({ r: +td.dataset.r, c: +td.dataset.c });
+$('#gridWrap').addEventListener('pointerdown', e => {
+  const td = e.target.closest('td.d[data-d]'); if (!td || e.button > 0) return;
+  if (S.tool === 'view') return;
+  e.preventDefault();
+  const start = e.shiftKey && anchor ? anchor : rc(td);
+  drag = { a: start, b: rc(td), sel: [] };
+  drag.sel = markSel(drag.a, drag.b);
+  $('#gridWrap').setPointerCapture(e.pointerId);
+});
+$('#gridWrap').addEventListener('pointermove', e => {
+  if (!drag) return;
+  const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('#gridWrap td.d[data-d]');
+  if (el) { const p = rc(el); if (p.r !== drag.b.r || p.c !== drag.b.c) { drag.b = p; drag.sel = markSel(drag.a, drag.b); } }
+  if (e.clientY < 70) scrollBy(0, -14); else if (e.clientY > innerHeight - 50) scrollBy(0, 14);
+  const w = $('#gridWrap'), r = w.getBoundingClientRect();
+  if (e.clientX < r.left + 40) w.scrollLeft -= 14; else if (e.clientX > r.right - 40) w.scrollLeft += 14;
+});
+function endDrag() {
+  if (!drag) return;
+  const sel = drag.sel; anchor = drag.a; drag = null;
+  if (sel.length) applyTool(sel);
+}
+$('#gridWrap').addEventListener('pointerup', endDrag);
+$('#gridWrap').addEventListener('pointercancel', () => { drag = null; render(); });
+$('#gridWrap').addEventListener('click', e => {
+  const td = e.target.closest('td.d[data-d]');
+  if (td && S.tool === 'view') dayDialog(td.dataset.d);
+});
+
+async function applyTool(sel) {
+  if (S.tool === 'note') {
+    const dates = sel.map(x => x.d).sort(), members = MEMBERS.map(m => m.id).filter(id => sel.some(x => x.m === id));
+    const text = await askText('Notitie', `${fmtShort(dates[0])}${dates[0] !== dates[dates.length - 1] ? ' – ' + fmtShort(dates[dates.length - 1]) : ''} · ${members.map(memberName).join(', ')}`, '', 'bv. Reis oma & opa');
+    if (text) { pushUndo(); S.data.notes.push({ id: uid(), from: dates[0], to: dates[dates.length - 1], members, text }); changed(); toast('Notitie toegevoegd'); }
+    render(); return;
+  }
+  const c = S.tool === 'gom' ? null : S.tool, l = S.tool === 'vakd' ? S.label : '';
+  const ok = sel.filter(x => allowed(c, x.m));
+  if (!ok.length) { render(); return toast(notAllowedMsg(c)); }
+  pushUndo();
+  for (const x of ok) setCell(x.d, x.m, c, l);
+  render(); changed();
+  toast(c ? `${ok.length} ${ok.length === 1 ? 'vakje' : 'vakjes'} aangeduid${ok.length < sel.length ? ` (enkel ${onlyNames(c)})` : ''}` : `${ok.length} ${ok.length === 1 ? 'vakje' : 'vakjes'} gewist`);
+}
+
+/* ================= DIALOGEN ================= */
+function openDlg(title, body, buttons, onOpen) {
+  const dlg = $('#dlg');
+  $('#dlgTitle').textContent = title;
+  $('#dlgBody').innerHTML = body;
+  $('#dlgFoot').innerHTML = buttons.map(b => `<button class="btn ${b.cls || ''} ${b.left ? 'left' : ''}" value="${b.id}" ${b.primary ? 'autofocus' : ''}>${esc(b.label)}</button>`).join('');
+  dlg.returnValue = '';
+  dlg.showModal();
+  onOpen?.($('#dlgBody'));
+  return new Promise(res => dlg.addEventListener('close', () => res(dlg.returnValue), { once: true }));
+}
+async function askText(title, sub, val, ph) {
+  const r = await openDlg(title, `<p class="muted small">${esc(sub)}</p><label class="field"><span>Tekst</span><input id="dlgText" maxlength="80" value="${esc(val)}" placeholder="${esc(ph || '')}"></label>`,
+    [{ id: '', label: 'Annuleren', cls: 'ghost' }, { id: 'ok', label: 'Bewaren', cls: 'primary' }], b => setTimeout(() => b.querySelector('input').focus(), 30));
+  const v = $('#dlgText').value.trim();
+  return r === 'ok' ? v : null;
+}
+const colorRadios = (name, sel, withGom) => '<div class="chips">' + Object.entries(COLORS).map(([id, c]) =>
+  `<label class="chip"><input type="radio" name="${name}" value="${id}" ${sel === id ? 'checked' : ''}><i class="sw2" style="background:${c.hex}"></i>${esc(c.short)}</label>`).join('') +
+  (withGom ? `<label class="chip"><input type="radio" name="${name}" value="" ${sel === '' ? 'checked' : ''}>Gom</label>` : '') + '</div>';
+const labelRadios = (name, sel) => '<div class="chips">' + LABELS.map(l => `<label class="chip"><input type="radio" name="${name}" value="${esc(l)}" ${sel === l ? 'checked' : ''}>${esc(l)}</label>`).join('') + '</div>';
+const memberChecks = (sel) => '<div class="chips">' + MEMBERS.map(m => `<label class="chip"><input type="checkbox" name="mem" value="${m.id}" ${sel.includes(m.id) ? 'checked' : ''}>${esc(m.name)}</label>`).join('') + '</div>';
+const radioVal = n => document.querySelector(`#dlgBody input[name="${n}"]:checked`)?.value;
+function toggleLabelRow(b, colorName, rowId) {
+  const upd = () => { b.querySelector('#' + rowId).hidden = radioVal(colorName) !== 'vakd'; };
+  b.querySelectorAll(`input[name="${colorName}"]`).forEach(i => i.addEventListener('change', upd)); upd();
+}
+
+/* --- Periode --- */
+$('#periodBtn').addEventListener('click', async () => {
+  const t = todayIso(), def = S.tool in COLORS || S.tool === 'gom' ? (S.tool === 'gom' ? '' : S.tool) : 'vak';
+  const r = await openDlg('Periode aanduiden', `
+    <div class="two"><label class="field"><span>Van</span><input type="date" id="pFrom" value="${t}"></label>
+    <label class="field"><span>Tot en met</span><input type="date" id="pTo" value="${t}"></label></div>
+    <p class="small"><b>Voor wie?</b></p>${memberChecks(['ila', 'ell'])}
+    <p class="small"><b>Kleur</b></p>${colorRadios('pc', def, true)}
+    <div id="pLab"><p class="small"><b>Label</b></p>${labelRadios('pl', S.label)}</div>
+    <label class="check"><input type="checkbox" id="pWe"> Weekends overslaan</label>`,
+    [{ id: '', label: 'Annuleren', cls: 'ghost' }, { id: 'ok', label: 'Aanduiden', cls: 'primary' }], b => {
+      toggleLabelRow(b, 'pc', 'pLab');
+      const upd = () => {
+        const c = radioVal('pc') || null, ms = [...b.querySelectorAll('input[name=mem]')];
+        ms.forEach(i => { const ok = allowed(c, i.value); i.disabled = !ok; if (!ok) i.checked = false; i.closest('label').style.opacity = ok ? 1 : .4; });
+        if (!ms.some(i => i.checked)) ms.filter(i => !i.disabled).forEach(i => i.checked = true);
+      };
+      b.querySelectorAll('input[name=pc]').forEach(i => i.addEventListener('change', upd)); upd();
+    });
+  if (r !== 'ok') return;
+  let a = $('#pFrom').value, z = $('#pTo').value; const mem = [...document.querySelectorAll('#dlgBody input[name=mem]:checked')].map(i => i.value);
+  const c = radioVal('pc') || null, l = c === 'vakd' ? radioVal('pl') : '', skip = $('#pWe').checked;
+  if (!a || !z || !mem.length) return toast('Kies een begin, einde en minstens één gezinslid');
+  if (z < a) [a, z] = [z, a];
+  const memOk = mem.filter(m => allowed(c, m));
+  if (!memOk.length) return toast(notAllowedMsg(c));
+  pushUndo(); let n = 0;
+  for (let d = parse(a); toIso(d) <= z; d = addDays(d, 1)) { if (skip && dow(d) >= 5) continue; for (const m of memOk) { setCell(toIso(d), m, c, l); n++; } }
+  S.year = +a.slice(0, 4); render(); changed(); toast(`${n} vakjes aangepast`);
+});
+
+/* --- Herhaling --- */
+$('#repeatBtn').addEventListener('click', repeatDialog);
+function repeatText(r) {
+  return `${memberName(r.m)} · ${COLORS[r.c].short}${r.l ? ' ' + r.l : ''} · ${+r.step === 2 ? 'om de week' : 'elke'} ${WD_LONG[r.wd]} · ${fmtShort(r.from)} – ${fmtShort(r.to)}`;
+}
+async function repeatDialog() {
+  const list = S.data.repeats.length ? '<ul class="list" id="rList">' + S.data.repeats.map(r => `<li><i class="sw2" style="background:${COLORS[r.c].hex}"></i><span class="grow">${esc(repeatText(r))}</span><button type="button" data-del="${r.id}" aria-label="Verwijderen" title="Verwijderen">×</button></li>`).join('') + '</ul>' : '<p class="muted small">Nog geen herhalingen.</p>';
+  const y = S.year;
+  const r = await openDlg('Herhaling', `${list}
+    <p class="small"><b>Nieuwe herhaling</b></p>
+    <div class="two"><label class="field"><span>Gezinslid</span><select id="rM">${MEMBERS.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></label>
+    <label class="field"><span>Dag</span><select id="rW">${WD_LONG.map((w, i) => `<option value="${i}" ${i === 4 ? 'selected' : ''}>${w}</option>`).join('')}</select></label></div>
+    ${colorRadios('rc', 'silke', false)}
+    <div id="rLab"><p class="small"><b>Label</b></p>${labelRadios('rl', S.label)}</div>
+    <div class="two"><label class="field"><span>Van</span><input type="date" id="rF" value="${y}-01-01"></label><label class="field"><span>Tot en met</span><input type="date" id="rT" value="${y}-12-31"></label></div>
+    <label class="field"><span>Hoe vaak</span><select id="rS"><option value="1">Elke week</option><option value="2">Om de week</option></select></label>
+    <p class="muted small">Een herhaling kleurt automatisch. Wil je één dag anders? Kleur of gom die dag gewoon zelf.</p>`,
+    [{ id: '', label: 'Sluiten', cls: 'ghost' }, { id: 'ok', label: 'Toevoegen', cls: 'primary' }],
+    b => {
+      toggleLabelRow(b, 'rc', 'rLab');
+      const updKid = () => {
+        const m = b.querySelector('#rM').value, rs = [...b.querySelectorAll('input[name=rc]')];
+        rs.forEach(i => { i.closest('label').hidden = !allowed(i.value, m); });
+        if (!rs.some(i => i.checked && allowed(i.value, m))) (rs.find(i => allowed(i.value, m) && i.value !== 'feest') || rs.find(i => allowed(i.value, m))).checked = true;
+        b.querySelector('#rLab').hidden = radioVal('rc') !== 'vakd';
+      };
+      b.querySelector('#rM').addEventListener('change', updKid); updKid();
+      b.querySelector('#rList')?.addEventListener('click', e => {
+        const id = e.target.closest('[data-del]')?.dataset.del; if (!id) return;
+        pushUndo(); S.data.repeats = S.data.repeats.filter(x => x.id !== id); e.target.closest('li').remove(); render(); changed(); toast('Herhaling verwijderd');
+      });
+    });
+  if (r !== 'ok') return;
+  const rep = { id: uid(), m: $('#rM').value, wd: +$('#rW').value, c: radioVal('rc'), from: $('#rF').value, to: $('#rT').value, step: +$('#rS').value };
+  if (rep.c === 'vakd') rep.l = radioVal('rl');
+  if (!rep.from || !rep.to || rep.to < rep.from) return toast('Controleer de begin- en einddatum');
+  if (!allowed(rep.c, rep.m)) return toast(notAllowedMsg(rep.c));
+  pushUndo(); S.data.repeats.push(rep); render(); changed(); toast('Herhaling toegevoegd');
+}
+
+/* --- Dag bekijken --- */
+async function dayDialog(s) {
+  const y = +s.slice(0, 4), info = [holidays(y).get(s), vacations(y).get(s)].filter(Boolean);
+  const rows = MEMBERS.map(m => {
+    const v = resolve(s, m.id);
+    const src = v ? { hand: '', repeat: ' (herhaling)', auto: ' (automatisch)' }[v.src] : '';
+    return `<div class="dayrow"><b>${esc(m.name)}</b><span>${v ? `<i class="sw2" style="background:${COLORS[v.c].hex};vertical-align:-3px"></i> ${esc(COLORS[v.c].name)}${v.l ? ' · <b>' + esc(v.l) + '</b>' : ''}<span class="muted">${src}</span>` : '<span class="muted">–</span>'}</span></div>`;
+  }).join('');
+  const notes = S.data.notes.filter(n => n.from <= s && n.to >= s);
+  const nl = notes.length ? '<ul class="list" id="nList">' + notes.map(n => `<li><span class="grow"><b>${esc(n.text)}</b><br><span class="muted small">${fmtShort(n.from)}${n.from !== n.to ? ' – ' + fmtShort(n.to) : ''} · ${n.members.map(memberName).join(', ')}</span></span><button type="button" data-edit="${n.id}" aria-label="Bewerken" title="Bewerken">✎</button><button type="button" data-del="${n.id}" aria-label="Verwijderen" title="Verwijderen">×</button></li>`).join('') + '</ul>' : '<p class="muted small">Geen notities.</p>';
+  let act = null;
+  await openDlg(fmtLong(s).replace(/^./, c => c.toUpperCase()), `${info.length ? `<p class="small"><b>${esc(info.join(' · '))}</b></p>` : ''}${rows}<p class="small" style="margin-top:14px"><b>Notities</b></p>${nl}`,
+    [{ id: 'note', label: '+ Notitie', cls: 'left' }, { id: '', label: 'Sluiten', cls: 'primary' }],
+    b => b.querySelector('#nList')?.addEventListener('click', e => {
+      const ed = e.target.closest('[data-edit]')?.dataset.edit, del = e.target.closest('[data-del]')?.dataset.del;
+      if (del) { pushUndo(); S.data.notes = S.data.notes.filter(n => n.id !== del); e.target.closest('li').remove(); render(); changed(); toast('Notitie verwijderd'); }
+      if (ed) { act = ed; $('#dlg').close('edit'); }
+    }));
+  const rv = $('#dlg').returnValue;
+  if (rv === 'edit' && act) {
+    const n = S.data.notes.find(x => x.id === act);
+    const t = await askText('Notitie bewerken', `${fmtShort(n.from)} – ${fmtShort(n.to)}`, n.text);
+    if (t) { pushUndo(); n.text = t; render(); changed(); }
+  } else if (rv === 'note') {
+    const t = await askText('Notitie', `${fmtShort(s)} · iedereen`, '', 'bv. Verjaardag oma');
+    if (t) { pushUndo(); S.data.notes.push({ id: uid(), from: s, to: s, members: MEMBERS.map(m => m.id), text: t }); render(); changed(); }
+  }
+}
+
+/* ================= MENU ================= */
+const menu = $('#menu');
+$('#menuBtn').addEventListener('click', e => {
+  e.stopPropagation();
+  if (!menu.hidden) { menu.hidden = true; return; }
+  $('#optFeest').checked = S.data.settings.autoFeest; $('#optVak').checked = S.data.settings.autoVak;
+  menu.hidden = false;
+  const r = $('#menuBtn').getBoundingClientRect(), w = menu.offsetWidth;
+  menu.style.top = (r.bottom + 8) + 'px'; menu.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w)) + 'px';
+});
+document.addEventListener('click', e => { if (!menu.hidden && !menu.contains(e.target)) menu.hidden = true; });
+$('#optFeest').addEventListener('change', e => { pushUndo(); S.data.settings.autoFeest = e.target.checked; render(); changed(); });
+$('#optVak').addEventListener('change', e => { pushUndo(); S.data.settings.autoVak = e.target.checked; render(); changed(); });
+function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }
+$('#backupBtn').addEventListener('click', () => { menu.hidden = true; download(new Blob([JSON.stringify(S.data, null, 1)], { type: 'application/json' }), `gezinsplanner-backup-${todayIso()}.json`); });
+$('#restoreBtn').addEventListener('click', () => { menu.hidden = true; $('#restoreFile').click(); });
+$('#restoreFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  let d; try { d = JSON.parse(await f.text()); if (!d.cells) throw 0; } catch { return toast('Dit is geen geldige back-up'); }
+  const r = await openDlg('Back-up terugzetten?', '<p>De huidige kalender wordt vervangen door de back-up. Je kan dit ongedaan maken.</p>', [{ id: '', label: 'Annuleren', cls: 'ghost' }, { id: 'ok', label: 'Terugzetten', cls: 'primary' }]);
+  if (r !== 'ok') return;
+  pushUndo(); S.data = normalize(d); render(); changed(); toast('Back-up teruggezet');
+});
+$('#logoutBtn').addEventListener('click', () => { try { localStorage.removeItem('gp.session'); sessionStorage.removeItem('gp.session'); } catch {} location.reload(); });
+
+/* ================= PDF ================= */
+const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+const PDF = { wk: '#ECEAE6', none: '#B9B4BF', line: '#CFC9D6', line2: '#8F8898', ink: '#2A2730', muted: '#7B7682' };
+function pdfDoc() {
+  if (!window.jspdf) { toast('PDF-module nog niet geladen, probeer opnieuw'); return null; }
+  return new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+}
+function fit(doc, text, w) { if (doc.getTextWidth(text) <= w) return text; while (text.length > 1 && doc.getTextWidth(text + '…') > w) text = text.slice(0, -1); return text + '…'; }
+function pdfHeader(doc, title) {
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(20); doc.setTextColor(...rgb(PDF.ink));
+  doc.text(title, 105, 17, { align: 'center' });
+  doc.setFontSize(8); doc.setTextColor(...rgb(PDF.muted));
+  doc.text(('Gezinsplanner – ' + MEMBERS.map(m => m.name).join(' – ')).toUpperCase(), 105, 22.5, { align: 'center', charSpace: 0.3 });
+}
+function pdfLegend(doc, y) {
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(7); let x = 10;
+  const items = [...Object.values(COLORS).map(c => [c.hex, c.name]), [PDF.wk, 'Weekend'], [PDF.none, 'Niet-bestaande dag']];
+  for (const [hex, name] of items) {
+    doc.setFillColor(...rgb(hex)); doc.setDrawColor(...rgb(PDF.line)); doc.roundedRect(x, y - 2.6, 5, 3.2, 0.6, 0.6, 'FD');
+    doc.setTextColor(...rgb(PDF.muted)); doc.text(name, x + 6.3, y); x += 6.3 + doc.getTextWidth(name) + 5;
+  }
+}
+function pdfCell(doc, s, m, x, y, w, h, fs) {
+  const v = resolve(s, m), we = dow(parse(s)) >= 5;
+  const fill = v ? COLORS[v.c].hex : we ? PDF.wk : null;
+  if (fill) { doc.setFillColor(...rgb(fill)); doc.rect(x, y, w, h, 'F'); }
+  if (v?.l) {
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(fs); doc.setTextColor(...rgb(COLORS[v.c].light ? '#FFFFFF' : PDF.ink));
+    doc.text(fit(doc, v.l, w - 0.4), x + w / 2, y + h / 2 + fs * 0.12, { align: 'center' });
+  }
+}
+function pdfNoteBox(doc, x, y, w, h, text, fs) {
+  doc.setLineDashPattern([0.8, 0.6], 0); doc.setDrawColor(...rgb(PDF.ink)); doc.setLineWidth(0.2);
+  doc.roundedRect(x + 0.3, y + 0.3, w - 0.6, h - 0.6, 0.8, 0.8, 'S'); doc.setLineDashPattern([], 0);
+  doc.setFont('helvetica', 'bolditalic'); doc.setFontSize(fs); doc.setTextColor(...rgb(PDF.ink));
+  doc.text(fit(doc, text, w - 1.5), x + w / 2, y + h / 2 + fs * 0.12, { align: 'center' });
+}
+function pdfYear() {
+  const doc = pdfDoc(); if (!doc) return;
+  const y0 = S.year; pdfHeader(doc, `JAAROVERZICHT ${y0}`);
+  const L = 10, top = 30, hh = 6, cm = 20, cl = 12, cw = (190 - cm - cl) / 31, rh = 4.95, nM = MEMBERS.length;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(6.5); doc.setTextColor(...rgb(PDF.ink));
+  doc.text('MAAND', L + 1.5, top + 4); doc.text('LID', L + cm + 1.5, top + 4);
+  for (let d = 1; d <= 31; d++) doc.text(String(d), L + cm + cl + (d - 0.5) * cw, top + 4, { align: 'center' });
+  const notes = [];
+  for (let m = 0; m < 12; m++) {
+    const n = dim(y0, m), ms = iso(y0, m, 1), me = iso(y0, m, n);
+    MEMBERS.forEach((mb, i) => {
+      const y = top + hh + (m * nM + i) * rh;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(6); doc.setTextColor(...rgb(PDF.ink));
+      doc.text(mb.name, L + cm + 1.5, y + rh / 2 + 0.8);
+      for (let d = 1; d <= 31; d++) {
+        const x = L + cm + cl + (d - 1) * cw;
+        if (d > n) { doc.setFillColor(...rgb(PDF.none)); doc.rect(x, y, cw, rh, 'F'); continue; }
+        pdfCell(doc, iso(y0, m, d), mb.id, x, y, cw, rh, 4.2);
+      }
+    });
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...rgb(PDF.ink));
+    doc.text(MONTHS[m], L + 1.5, top + hh + m * nM * rh + nM * rh / 2 + 1);
+    for (const nt of S.data.notes) {
+      if (nt.to < ms || nt.from > me) continue;
+      const a = nt.from < ms ? ms : nt.from, b = nt.to > me ? me : nt.to;
+      const idx = MEMBERS.map((x, i) => nt.members.includes(x.id) ? i : -1).filter(i => i >= 0);
+      if (!idx.length) continue;
+      const i0 = idx[0], i1 = idx[idx.length - 1];
+      notes.push([L + cm + cl + (parse(a).getDate() - 1) * cw, top + hh + (m * nM + i0) * rh, (parse(b).getDate() - parse(a).getDate() + 1) * cw, (i1 - i0 + 1) * rh, nt.text]);
+    }
+  }
+  // rasterlijnen
+  const bottom = top + hh + 12 * nM * rh;
+  doc.setDrawColor(...rgb(PDF.line)); doc.setLineWidth(0.1);
+  for (let r = 0; r <= 12 * nM; r++) { if (r % nM) doc.line(L + cm, top + hh + r * rh, 200, top + hh + r * rh); }
+  for (let d = 0; d <= 31; d++) doc.line(L + cm + cl + d * cw, top, L + cm + cl + d * cw, bottom);
+  doc.setDrawColor(...rgb(PDF.line2)); doc.setLineWidth(0.3);
+  for (let m = 0; m <= 12; m++) doc.line(L, top + hh + m * nM * rh, 200, top + hh + m * nM * rh);
+  doc.line(L + cm, top, L + cm, bottom); doc.line(L + cm + cl, top, L + cm + cl, bottom);
+  doc.rect(L, top, 190, bottom - top, 'S');
+  for (const nb of notes) pdfNoteBox(doc, ...nb, 5);
+  pdfLegend(doc, bottom + 7);
+  doc.save(`Jaaroverzicht-${y0}.pdf`);
+}
+function pdfMonth(m) {
+  const doc = pdfDoc(); if (!doc) return;
+  const y0 = S.year, n = dim(y0, m);
+  pdfHeader(doc, `${MONTHS[m].toUpperCase()} ${y0}`);
+  const L = 10, top = 30, hh = 8, cd = 20, cmw = 26, nM = MEMBERS.length, cn = 190 - cd - cmw * nM, rh = Math.min(7.6, 240 / n);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...rgb(PDF.ink));
+  doc.text('DAG', L + 2, top + 5.2);
+  MEMBERS.forEach((mb, i) => doc.text(mb.name.toUpperCase(), L + cd + (i + 0.5) * cmw, top + 5.2, { align: 'center' }));
+  doc.text('NOTITIES', L + cd + nM * cmw + 2, top + 5.2);
+  for (let d = 1; d <= n; d++) {
+    const s = iso(y0, m, d), dd = parse(s), y = top + hh + (d - 1) * rh, we = dow(dd) >= 5;
+    if (we) { doc.setFillColor(...rgb(PDF.wk)); doc.rect(L, y, cd, rh, 'F'); doc.rect(L + cd + nM * cmw, y, cn, rh, 'F'); }
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...rgb(PDF.ink));
+    doc.text(String(d), L + 2, y + rh / 2 + 1);
+    doc.setFont('helvetica', 'normal'); doc.setTextColor(...rgb(PDF.muted)); doc.text(WD_SHORT[dow(dd)], L + 8, y + rh / 2 + 1);
+    MEMBERS.forEach((mb, i) => pdfCell(doc, s, mb.id, L + cd + i * cmw, y, cmw, rh, 6.5));
+    const info = [holidays(y0).get(s)].filter(Boolean);
+    const nts = S.data.notes.filter(x => x.from <= s && x.to >= s && (x.from === s || d === 1))
+      .map(x => x.text + (x.members.length < nM ? ` (${x.members.map(memberName).join(', ')})` : '') + (x.to !== x.from ? ` t/m ${fmtShort(x.to)}` : ''));
+    const line = [...info, ...nts].join(' · ');
+    if (line) { doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...rgb(PDF.ink)); doc.text(fit(doc, line, cn - 3), L + cd + nM * cmw + 2, y + rh / 2 + 0.9); }
+  }
+  const bottom = top + hh + n * rh;
+  doc.setDrawColor(...rgb(PDF.line)); doc.setLineWidth(0.1);
+  for (let d = 1; d < n; d++) doc.line(L, top + hh + d * rh, 200, top + hh + d * rh);
+  doc.setDrawColor(...rgb(PDF.line2)); doc.setLineWidth(0.3);
+  doc.line(L, top + hh, 200, top + hh);
+  for (let i = 0; i <= nM; i++) doc.line(L + cd + i * cmw, top, L + cd + i * cmw, bottom);
+  doc.rect(L, top, 190, bottom - top, 'S');
+  pdfLegend(doc, bottom + 7);
+  doc.save(`${MONTHS[m]}-${y0}.pdf`);
+}
+$('#pdfYearBtn').addEventListener('click', pdfYear);
+$('#pdfMonthBtn').addEventListener('click', async () => {
+  if (isMobile()) return pdfMonth(S.month);
+  const r = await openDlg('PDF van een maand', `<p class="muted small">${S.year}</p><div class="chips">${MONTHS.map((n, i) => `<label class="chip"><input type="radio" name="pm" value="${i}" ${i === S.month ? 'checked' : ''}>${n}</label>`).join('')}</div>`,
+    [{ id: '', label: 'Annuleren', cls: 'ghost' }, { id: 'ok', label: 'PDF maken', cls: 'primary' }]);
+  if (r === 'ok') { S.month = +radioVal('pm'); pdfMonth(S.month); }
+});
+
+/* ================= INSTELLEN ================= */
+async function setupSubmit(e) {
+  e.preventDefault();
+  const err = $('#suErr'); err.textContent = ''; $('#suOut').hidden = true;
+  const cfg = { owner: $('#suOwner').value.trim(), repo: $('#suRepo').value.trim(), token: $('#suToken').value.trim() };
+  const pw = $('#suPw').value;
+  if (pw !== $('#suPw2').value) return err.textContent = 'De twee wachtwoorden zijn niet gelijk.';
+  if (pw.length < 10) return err.textContent = 'Kies een wachtwoord van minstens 10 tekens.';
+  const btn = $('#suBtn'); btn.disabled = true; btn.textContent = 'Bezig…';
+  try {
+    let info;
+    try { info = await gh(cfg, 'GET', ''); } catch (x) {
+      throw new Error(x.status === 401 ? 'De toegangssleutel klopt niet of is verlopen.' : x.status === 404 ? 'Repo niet gevonden. Controleer gebruikersnaam, repo-naam en of de sleutel toegang heeft tot deze repo.' : x.status === 0 ? 'Geen verbinding met GitHub.' : 'GitHub: ' + x.message);
+    }
+    if (!info.private) throw new Error('Deze repo is publiek! Zet hem op Private, anders kan iedereen jullie kalender lezen.');
+    const cur = await ghLoad(cfg);
+    if (!cur.sha) {
+      try { await ghSave(cfg, emptyData(), null, 'Kalender aangemaakt'); }
+      catch (x) { throw new Error(x.status === 403 ? 'De sleutel mag niet schrijven. Geef hem “Contents: Read and write”.' : 'Kon data.json niet aanmaken: ' + x.message); }
+    } else {
+      try { await ghSave(cfg, cur.data, cur.sha, 'Verbinding getest'); }
+      catch (x) { throw new Error(x.status === 403 ? 'De sleutel mag niet schrijven. Geef hem “Contents: Read and write”.' : 'Schrijftest mislukt: ' + x.message); }
+    }
+    const enc = await encryptCfg(cfg, pw);
+    $('#suCode').value = `// Gezinsplanner – versleutelde instellingen (zonder wachtwoord onleesbaar)\nwindow.KALENDER_CONFIG = ${JSON.stringify(enc)};\n`;
+    $('#suOut').hidden = false; $('#suToken').value = '';
+  } catch (x) { err.textContent = x.message; }
+  finally { btn.disabled = false; btn.textContent = 'Verbinding testen en config maken'; }
+}
+$('#setupForm').addEventListener('submit', setupSubmit);
+$('#suCopy').addEventListener('click', async () => { try { await navigator.clipboard.writeText($('#suCode').value); toast('Gekopieerd'); } catch { $('#suCode').select(); toast('Selecteer en kopieer de tekst'); } });
+$('#suDl').addEventListener('click', () => download(new Blob([$('#suCode').value], { type: 'text/javascript' }), 'config.js'));
+
+/* ================= INLOGGEN & OPSTARTEN ================= */
+const show = id => ['#lock', '#setup', '#app'].forEach(s => $(s).hidden = s !== id);
+function storeSession(cfg, remember) {
+  const v = JSON.stringify({ cfg, ct: window.KALENDER_CONFIG.ct });
+  try { (remember ? localStorage : sessionStorage).setItem('gp.session', v); } catch {}
+}
+function readSession() {
+  try {
+    const v = JSON.parse(localStorage.getItem('gp.session') || sessionStorage.getItem('gp.session') || 'null');
+    return v && v.ct === window.KALENDER_CONFIG?.ct ? v.cfg : null;
+  } catch { return null; }
+}
+async function startApp(cfg) {
+  S.cfg = cfg; show('#app'); renderTools(); renderLegend(); setTb(); setStatus('busy', 'Laden…');
+  lastMob = isMobile();
+  const r = await ghLoad(cfg);
+  S.data = r.data; S.base = clone(r.data); S.sha = r.sha;
+  setStatus('ok', 'Opgeslagen'); render();
+  setInterval(poll, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+}
+$('#lockForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = $('#lockBtn'), err = $('#lockErr'); err.textContent = ''; btn.disabled = true; btn.textContent = 'Openen…';
+  try {
+    let cfg;
+    try { cfg = await decryptCfg(window.KALENDER_CONFIG, $('#lockPw').value); } catch { throw new Error('Wachtwoord klopt niet.'); }
+    try { await startApp(cfg); } catch (x) {
+      show('#lock');
+      throw new Error(x.status === 401 ? 'De toegangssleutel is verlopen. Maak een nieuwe aan (zie handleiding).' : x.status === 0 ? 'Geen verbinding met GitHub.' : 'Kon de kalender niet laden: ' + x.message);
+    }
+    storeSession(cfg, $('#lockRemember').checked);
+  } catch (x) { err.textContent = x.message; $('#lockPw').select(); }
+  finally { btn.disabled = false; btn.textContent = 'Openen'; }
+});
+
+(async function boot() {
+  if (!window.isSecureContext || !crypto.subtle) { document.body.innerHTML = '<p style="padding:24px">Open de kalender via https.</p>'; return; }
+  if (!window.KALENDER_CONFIG || /[?&]setup\b/.test(location.search)) { show('#setup'); return; }
+  const cfg = readSession();
+  if (cfg) {
+    try { await startApp(cfg); return; }
+    catch (x) { try { localStorage.removeItem('gp.session'); sessionStorage.removeItem('gp.session'); } catch {} if (x.status === 401) $('#lockErr').textContent = 'De toegangssleutel is verlopen. Maak een nieuwe aan (zie handleiding).'; }
+  }
+  show('#lock'); $('#lockPw').focus();
+})();
+}

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="nl-BE">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Gezinsplanner</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='5' width='26' height='24' rx='5' fill='%23E0709A'/%3E%3Crect x='3' y='5' width='26' height='8' rx='4' fill='%23B8456F'/%3E%3Crect x='8' y='17' width='5' height='4' rx='1' fill='%23fff'/%3E%3Crect x='14' y='17' width='5' height='4' rx='1' fill='%23F7E27A'/%3E%3Crect x='20' y='17' width='5' height='4' rx='1' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Caveat:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style id="restrictCss"></style>
+</head>
+<body>
+
+<!-- ============ INLOGGEN ============ -->
+<section id="lock" class="screen" hidden>
+  <form class="card lockcard" id="lockForm" autocomplete="on">
+    <div class="lockart" aria-hidden="true">
+      <span style="background:var(--feest)"></span><span style="background:var(--vak)"></span><span style="background:var(--vakd)"></span><span style="background:var(--silke)"></span><span style="background:var(--kjell)"></span>
+    </div>
+    <h1>Gezinsplanner</h1>
+    <p class="muted">Geef het gezinswachtwoord in.</p>
+    <input type="text" name="username" value="gezin" autocomplete="username" hidden>
+    <label class="field"><span>Wachtwoord</span>
+      <input type="password" id="lockPw" autocomplete="current-password" required autofocus>
+    </label>
+    <label class="check"><input type="checkbox" id="lockRemember" checked> Onthoud mij op dit toestel</label>
+    <button class="btn primary wide" id="lockBtn">Openen</button>
+    <p class="err" id="lockErr" role="alert"></p>
+  </form>
+</section>
+
+<!-- ============ INSTELLEN ============ -->
+<section id="setup" class="screen" hidden>
+  <form class="card setupcard" id="setupForm">
+    <h1>Kalender instellen</h1>
+    <p class="muted">Dit doe je één keer. Alles blijft in je browser; er wordt niets naar ergens anders gestuurd dan naar GitHub.</p>
+    <label class="field"><span>GitHub-gebruikersnaam</span><input id="suOwner" required autocomplete="off" spellcheck="false" placeholder="bv. silke-peeters"></label>
+    <label class="field"><span>Naam van de privé-repo met de gegevens</span><input id="suRepo" required value="kalender-data" spellcheck="false"></label>
+    <label class="field"><span>Toegangssleutel (fine-grained token)</span><input id="suToken" required autocomplete="off" spellcheck="false" placeholder="github_pat_…"></label>
+    <div class="two">
+      <label class="field"><span>Gezinswachtwoord</span><input type="password" id="suPw" required minlength="10" autocomplete="new-password"></label>
+      <label class="field"><span>Nog eens</span><input type="password" id="suPw2" required minlength="10" autocomplete="new-password"></label>
+    </div>
+    <p class="hint">Tip: een zin van 4 à 5 woorden is sterk én makkelijk te onthouden, bv. <i>pannenkoek fiets zomer duin</i>.</p>
+    <button class="btn primary wide" id="suBtn">Verbinding testen en config maken</button>
+    <p class="err" id="suErr" role="alert"></p>
+    <div id="suOut" hidden>
+      <p class="ok">Verbinding gelukt ✓</p>
+      <p>Vervang de inhoud van <b>config.js</b> in je publieke repo door deze tekst:</p>
+      <textarea id="suCode" readonly rows="7" spellcheck="false"></textarea>
+      <div class="row gap">
+        <button type="button" class="btn" id="suCopy">Kopiëren</button>
+        <button type="button" class="btn" id="suDl">config.js downloaden</button>
+      </div>
+      <p class="muted small">Daarna, binnen een minuutje, opent de kalender met het wachtwoord.</p>
+    </div>
+  </form>
+</section>
+
+<!-- ============ APP ============ -->
+<div id="app" hidden>
+  <header class="top">
+    <div class="titleblock">
+      <h1 class="title">Jaaroverzicht <span id="yearTitle"></span></h1>
+      <p class="sub" id="subTitle">Gezinsplanner</p>
+    </div>
+    <div class="yearnav">
+      <button class="iconbtn" id="prevYear" aria-label="Vorig jaar">‹</button>
+      <button class="yearpill" id="thisYear" title="Naar dit jaar"></button>
+      <button class="iconbtn" id="nextYear" aria-label="Volgend jaar">›</button>
+    </div>
+    <div class="status" id="status" aria-live="polite"><i></i><span>Laden…</span></div>
+  </header>
+
+  <nav class="toolbar" id="toolbar" aria-label="Kleuren en gereedschap">
+    <div class="tools" id="tools" role="radiogroup"></div>
+    <div class="labelpick" id="labelPick" hidden>
+      <span class="muted small">Opvang:</span>
+    </div>
+    <div class="actions">
+      <button class="btn ghost" id="undoBtn" title="Ongedaan maken (Ctrl+Z)" disabled>↶ Ongedaan</button>
+      <button class="btn ghost" id="periodBtn">Periode…</button>
+      <button class="btn ghost" id="repeatBtn">Herhaling…</button>
+      <button class="btn" id="pdfMonthBtn">PDF maand</button>
+      <button class="btn" id="pdfYearBtn">PDF jaar</button>
+      <button class="iconbtn" id="menuBtn" aria-label="Meer" aria-haspopup="true">⋯</button>
+    </div>
+  </nav>
+  <p class="toolhint" id="toolHint"></p>
+
+  <div class="monthtabs" id="monthTabs" role="tablist"></div>
+
+  <main id="gridWrap" class="gridwrap"></main>
+
+  <footer class="legend" id="legend"></footer>
+</div>
+
+<!-- ============ DIALOGEN ============ -->
+<dialog id="dlg">
+  <form method="dialog" class="dlg" id="dlgForm">
+    <h2 id="dlgTitle"></h2>
+    <div id="dlgBody"></div>
+    <div class="dlgfoot" id="dlgFoot"></div>
+  </form>
+</dialog>
+
+<div class="menu" id="menu" hidden>
+  <label class="check"><input type="checkbox" id="optFeest"> Belgische feestdagen automatisch (geel)</label>
+  <label class="check"><input type="checkbox" id="optVak"> Vlaamse schoolvakanties automatisch als “geen opvang” (lichtroze, Ila &amp; Ell)</label>
+  <hr>
+  <button class="menuitem" id="backupBtn">Back-up downloaden</button>
+  <button class="menuitem" id="restoreBtn">Back-up terugzetten…</button>
+  <input type="file" id="restoreFile" accept="application/json,.json" hidden>
+  <hr>
+  <button class="menuitem" id="logoutBtn">Uitloggen op dit toestel</button>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script src="config.js"></script>
+<script src="lib/jspdf.umd.min.js" defer></script>
+<script src="app.js" defer></script>
+</body>
+</html>
