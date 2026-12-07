@@ -1,3 +1,2 @@
-// Gezinsplanner – versleutelde instellingen.
-// Nog leeg: open de kalender, vul het instelscherm in en plak hier de tekst die je krijgt.
-window.KALENDER_CONFIG = null;
+// Gezinsplanner – versleutelde instellingen (zonder wachtwoord onleesbaar)
+window.KALENDER_CONFIG = {"v":1,"i":600000,"salt":"5xmbjrVP4oHgPts9W9lg/w==","iv":"kRMvVpvu1Ts7f1j8","ct":"1K5Sr0qLI7H8PIkgjq90u8visfiN1WQglALKEnVq4JU+xmlGHPx+cQLixGdAbzCAb2nJU2WPdSSFkpFSfsck59be/d9DM479pQPLYPOwltvUPhKVLITTAXtXYzHVgLCqnkzAS5WmDWOHiBwNixm9IxZH7wrLz9uuWQCce0Hofkmi2GeGYTF9RAV/Zzo9fGRzea7dyTSpSPluZOvjGVKVqZrkIY13arc0"};
