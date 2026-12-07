@@ -99,7 +99,7 @@ Geef de grootouders deze link, met hetzelfde gezinswachtwoord:
 
 `https://JOUWNAAM.github.io/kalender/?kijken`
 
-- Ze zien alles: alle rijen, kleuren, afkortingen en notities. Tikken op een dag toont de details.
+- Ze zien **enkel de rijen van Ila en Ell**, met hun kleuren, afkortingen en notities. Verlof van Silke en Kjell en notities die alleen over Silke of Kjell gaan, zien ze niet. Tikken op een dag toont de details.
 - Er zijn geen kleuren en geen knoppen om iets te wijzigen. Wel **PDF maand** en **PDF jaar**.
 - Het toestel onthoudt de kijkmodus. Zet je de kalender vanuit die link op het beginscherm, dan opent hij altijd in kijkmodus.
 - Wil je op een toestel toch weer kunnen bewerken? Open dan één keer `https://JOUWNAAM.github.io/kalender/?bewerken`.
@@ -130,6 +130,7 @@ Klik een dag aan en houd dan **Shift** ingedrukt terwijl je op een andere dag kl
 - **Bekijken**: tik op een dag om alles te zien en notities te bewerken of te wissen.
 - **Periode…**: een lange reeks in één keer, bv. een hele zomervakantie, eventueel zonder weekends.
 - **Herhaling…**: bv. *Silke – oranje – elke vrijdag – heel het jaar*, of *om de week*. Eén dag anders? Kleur of gom die dag gewoon zelf.
+- **Jaar | Maand** (bovenaan, op computer en tablet): kies of je het hele jaar of één maand groot ziet. Je keuze wordt per toestel onthouden.
 - **Ongedaan** (of Ctrl+Z): maakt de laatste stap ongedaan.
 - **PDF maand / PDF jaar**: maakt een A4-pdf. Het jaaroverzicht ziet eruit zoals het papieren blad.
 - Menu **⋯**: automatische feestdagen of vakanties aan/uit, back-up downloaden of terugzetten, uitloggen.

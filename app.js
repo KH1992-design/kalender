@@ -45,6 +45,10 @@ if (VIEW) {
   document.querySelector('meta[name=apple-mobile-web-app-title]')?.setAttribute('content', 'Kalender');
 }
 
+// Welke rijen worden getoond: in de kijkmodus enkel de kinderen
+const ROWS = VIEW ? MEMBERS.filter(m => m.kid) : MEMBERS;
+const shownColors = () => Object.values(COLORS).filter(c => !c.only || c.only.some(id => ROWS.some(r => r.id === id)));
+
 /* ================= HULPJES ================= */
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -356,7 +360,7 @@ $('#tools').addEventListener('click', e => { const b = e.target.closest('.tool')
 $('#labelPick').addEventListener('click', e => { const b = e.target.closest('.seg'); if (b) { S.labels[S.tool] = b.dataset.label; renderTools(); } });
 
 function renderLegend() {
-  $('#legend').innerHTML = Object.values(COLORS).map(c => `<span><i style="background:${c.hex}"></i>${esc(c.name)}</span>`).join('') +
+  $('#legend').innerHTML = shownColors().map(c => `<span><i style="background:${c.hex}"></i>${esc(c.name)}</span>`).join('') +
     '<span><i style="background:var(--wk)"></i>Weekend</span><span><i style="background:var(--none)"></i>Niet-bestaande dag</span>';
 }
 
@@ -375,29 +379,33 @@ function noteOverlays(y, m, transposed) { // geeft map "datum|lid" -> html voor 
     if (n.to < ms || n.from > me) continue;
     const a = n.from < ms ? ms : n.from, b = n.to > me ? me : n.to;
     const nd = parse(b).getDate() - parse(a).getDate() + 1;
-    const idx = MEMBERS.map((x, i) => n.members.includes(x.id) ? i : -1).filter(i => i >= 0);
+    const idx = ROWS.map((x, i) => n.members.includes(x.id) ? i : -1).filter(i => i >= 0);
     const runs = []; for (const i of idx) { const r = runs[runs.length - 1]; if (r && r[1] === i - 1) r[1] = i; else runs.push([i, i]); }
     for (const [i0, i1] of runs) {
       const nm = i1 - i0 + 1, w = transposed ? nm : nd, h = transposed ? nd : nm;
-      const key = a + '|' + MEMBERS[i0].id;
-      out[key] = (out[key] || '') + `<div class="note" style="width:calc(${w * 100}% + ${w - 3}px);height:calc(${h * 100}% + ${h - 3}px)" title="${esc(n.text)}">${esc(n.text)}</div>`;
+      const key = a + '|' + ROWS[i0].id;
+      out[key] = (out[key] || '') + `<div class="note" style="width:calc(${w * 100}% + ${w - 3}px);height:calc(${h * 100}% + ${h - 3}px)" title="${esc(n.text)}"><span>${esc(n.text)}</span></div>`;
     }
   }
   return out;
 }
-function renderYear() {
-  const y = S.year;
-  let h = '<table class="cal"><colgroup><col class="cm"><col class="cl">' + '<col>'.repeat(31) + '</colgroup><thead><tr><th>Maand</th><th>Lid</th>';
-  for (let d = 1; d <= 31; d++) h += `<th>${d}</th>`;
+function renderYear(only) { // only = maandnummer voor de maandweergave op computer/tablet
+  const y = S.year, one = only !== undefined, cols = one ? dim(y, only) : 31, t = todayIso();
+  let h = `<table class="cal${one ? ' big' : ''}"><colgroup><col class="cm"><col class="cl">` + '<col>'.repeat(cols) + '</colgroup><thead><tr><th>Maand</th><th>Lid</th>';
+  for (let d = 1; d <= cols; d++) {
+    if (!one) { h += `<th>${d}</th>`; continue; }
+    const s = iso(y, only, d), wd = dow(parse(s));
+    h += `<th class="${wd >= 5 ? 'wkh' : ''} ${s === t ? 'today' : ''}"><small>${WD_SHORT[wd]}</small>${d}</th>`;
+  }
   h += '</tr></thead><tbody>';
-  for (let m = 0; m < 12; m++) {
+  for (const m of one ? [only] : [...Array(12).keys()]) {
     const n = dim(y, m), ov = noteOverlays(y, m, false);
-    MEMBERS.forEach((mb, i) => {
-      const r = m * MEMBERS.length + i;
-      h += `<tr class="${i === MEMBERS.length - 1 ? 'last' : ''}">`;
-      if (i === 0) h += `<th class="mon" rowspan="${MEMBERS.length}" data-month="${m}">${MONTHS[m]}</th>`;
+    ROWS.forEach((mb, i) => {
+      const r = m * ROWS.length + i;
+      h += `<tr class="${i === ROWS.length - 1 ? 'last' : ''}">`;
+      if (i === 0) h += `<th class="mon" rowspan="${ROWS.length}" data-month="${m}">${MONTHS[m]}</th>`;
       h += `<th class="lid">${esc(mb.name)}</th>`;
-      for (let d = 1; d <= 31; d++) {
+      for (let d = 1; d <= cols; d++) {
         if (d > n) { h += '<td class="d x"></td>'; continue; }
         const s = iso(y, m, d);
         h += cellHtml(s, mb.id, r, d, ov[s + '|' + mb.id]);
@@ -409,12 +417,12 @@ function renderYear() {
 }
 function renderMonth() {
   const y = S.year, m = S.month, n = dim(y, m), ov = noteOverlays(y, m, true), t = todayIso();
-  let h = '<table class="mcal"><colgroup><col class="cd">' + '<col>'.repeat(MEMBERS.length) + '</colgroup><thead><tr><th></th>' +
-    MEMBERS.map(x => `<th>${esc(x.name)}</th>`).join('') + '</tr></thead><tbody>';
+  let h = '<table class="mcal"><colgroup><col class="cd">' + '<col>'.repeat(ROWS.length) + '</colgroup><thead><tr><th></th>' +
+    ROWS.map(x => `<th>${esc(x.name)}</th>`).join('') + '</tr></thead><tbody>';
   for (let d = 1; d <= n; d++) {
     const s = iso(y, m, d), dd = parse(s);
     h += `<tr class="${dow(dd) >= 5 ? 'wkr' : ''} ${s === t ? 'today' : ''}"><th class="day">${d}<small>${WD_SHORT[dow(dd)]}</small></th>`;
-    MEMBERS.forEach((mb, i) => { h += cellHtml(s, mb.id, d, i, ov[s + '|' + mb.id]); });
+    ROWS.forEach((mb, i) => { h += cellHtml(s, mb.id, d, i, ov[s + '|' + mb.id]); });
     h += '</tr>';
   }
   return h + '</tbody></table>';
@@ -423,28 +431,42 @@ function render() {
   if (!S.data) return;
   $('#yearTitle').textContent = S.year;
   $('#thisYear').textContent = S.year;
-  $('#subTitle').innerHTML = 'Gezinsplanner – ' + MEMBERS.map(m => esc(m.name)).join(' – ');
+  $('#subTitle').innerHTML = 'Gezinsplanner – ' + ROWS.map(m => esc(m.name)).join(' – ');
   document.title = `Gezinsplanner ${S.year}`;
   const mob = isMobile();
   $('#monthTabs').innerHTML = MONTHS.map((n, i) => `<button role="tab" data-m="${i}" aria-selected="${i === S.month}">${n.slice(0, 3)}</button>`).join('');
-  $('#gridWrap').innerHTML = mob ? renderMonth() : renderYear();
+  const monthMode = mob || S.view === 'month';
+  document.body.classList.toggle('monthview', monthMode);
+  document.querySelectorAll('#viewToggle [data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === (monthMode ? 'month' : 'year')));
+  $('#gridWrap').innerHTML = mob ? renderMonth() : monthMode ? renderYear(S.month) : renderYear();
   cellMap = new Map();
   document.querySelectorAll('#gridWrap td.d[data-d]').forEach(td => cellMap.set(td.dataset.r + ',' + td.dataset.c, td));
-  if (mob) { const b = $('#monthTabs [aria-selected=true]'), w = $('#monthTabs'); if (b) w.scrollLeft = b.offsetLeft - (w.clientWidth - b.offsetWidth) / 2; }
+  if (monthMode) { const b = $('#monthTabs [aria-selected=true]'), w = $('#monthTabs'); if (b) w.scrollLeft = b.offsetLeft - (w.clientWidth - b.offsetWidth) / 2; }
   setTb();
 }
 let lastMob = null;
+try { S.view = localStorage.getItem('gp.view') === 'month' ? 'month' : 'year'; } catch { S.view = 'year'; }
+$('#viewToggle').addEventListener('click', e => {
+  const b = e.target.closest('[data-v]'); if (!b) return;
+  S.view = b.dataset.v; try { localStorage.setItem('gp.view', S.view); } catch {}
+  if (S.view === 'month' && S.year === new Date().getFullYear() && !render.picked) S.month = new Date().getMonth();
+  render();
+});
+addEventListener('keydown', e => {
+  if (S.view !== 'month' || isMobile() || $('#dlg').open || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
+  if (e.key === 'ArrowLeft') shiftMonth(-1); else if (e.key === 'ArrowRight') shiftMonth(1);
+});
 const setTb = () => {
   const mob = isMobile(), st = document.documentElement.style;
   st.setProperty('--tb', (mob ? $('#monthTabs').offsetHeight : $('#toolbar').offsetHeight) + 'px');
   st.setProperty('--bb', (mob ? $('#toolbar').offsetHeight : 0) + 'px');
 };
 addEventListener('resize', () => { const m = isMobile(); if (m !== lastMob) { lastMob = m; render(); } setTb(); });
-$('#monthTabs').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) { S.month = +b.dataset.m; render(); } });
+$('#monthTabs').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) { S.month = +b.dataset.m; render.picked = true; render(); } });
 $('#prevYear').addEventListener('click', () => { S.year--; render(); });
 $('#nextYear').addEventListener('click', () => { S.year++; render(); });
 $('#thisYear').addEventListener('click', () => { S.year = new Date().getFullYear(); S.month = new Date().getMonth(); render(); scrollToToday(); });
-$('#gridWrap').addEventListener('click', e => { const th = e.target.closest('th.mon'); if (th) { S.month = +th.dataset.month; toast(`${MONTHS[S.month]} gekozen voor “PDF maand”`); } });
+$('#gridWrap').addEventListener('click', e => { const th = e.target.closest('th.mon'); if (th) { S.month = +th.dataset.month; render.picked = true; if (S.view === 'year') { S.view = 'month'; try { localStorage.setItem('gp.view', 'month'); } catch {} } render(); } });
 function shiftMonth(n) {
   let m = S.month + n, y = S.year;
   if (m < 0) { m = 11; y--; } else if (m > 11) { m = 0; y++; }
@@ -658,12 +680,12 @@ async function repeatDialog() {
 /* --- Dag bekijken --- */
 async function dayDialog(s) {
   const y = +s.slice(0, 4), info = [holidays(y).get(s), vacations(y).get(s)].filter(Boolean);
-  const rows = MEMBERS.map(m => {
+  const rows = ROWS.map(m => {
     const v = resolve(s, m.id);
     const src = v ? { hand: '', repeat: ' (herhaling)', auto: ' (automatisch)', wij: ' (automatisch: Silke of Kjell vrij)' }[v.src] : '';
     return `<div class="dayrow"><b>${esc(m.name)}</b><span>${v ? `<i class="sw2" style="background:${COLORS[v.c].hex};vertical-align:-3px"></i> ${esc(COLORS[v.c].name)}${v.l ? ' · <b>' + esc(v.l) + '</b>' : ''}<span class="muted">${src}</span>` : '<span class="muted">–</span>'}</span></div>`;
   }).join('');
-  const notes = S.data.notes.filter(n => n.from <= s && n.to >= s);
+  const notes = S.data.notes.filter(n => n.from <= s && n.to >= s && n.members.some(id => ROWS.some(r => r.id === id)));
   const nl = notes.length ? '<ul class="list" id="nList">' + notes.map(n => `<li><span class="grow"><b>${esc(n.text)}</b><br><span class="muted small">${fmtShort(n.from)}${n.from !== n.to ? ' – ' + fmtShort(n.to) : ''} · ${n.members.map(memberName).join(', ')}</span></span><button type="button" data-edit="${n.id}" aria-label="Bewerken" title="Bewerken">✎</button><button type="button" data-del="${n.id}" aria-label="Verwijderen" title="Verwijderen">×</button></li>`).join('') + '</ul>' : '<p class="muted small">Geen notities.</p>';
   let act = null;
   await openDlg(fmtLong(s).replace(/^./, c => c.toUpperCase()), `${info.length ? `<p class="small"><b>${esc(info.join(' · '))}</b></p>` : ''}${rows}<p class="small" style="margin-top:14px"><b>Notities</b></p>${nl}`,
@@ -758,12 +780,13 @@ function pdfHeader(doc, title) {
   doc.setFont('helvetica', 'bold'); doc.setFontSize(20); doc.setTextColor(...rgb(PDF.ink));
   doc.text(title, 105, 17, { align: 'center' });
   doc.setFontSize(8); doc.setTextColor(...rgb(PDF.muted));
-  doc.text(('Gezinsplanner – ' + MEMBERS.map(m => m.name).join(' – ')).toUpperCase(), 105, 22.5, { align: 'center', charSpace: 0.3 });
+  doc.text(('Gezinsplanner – ' + ROWS.map(m => m.name).join(' – ')).toUpperCase(), 105, 22.5, { align: 'center', charSpace: 0.3 });
 }
 function pdfLegend(doc, y) {
   doc.setFont('helvetica', 'normal'); doc.setFontSize(7); let x = 10;
-  const items = [...Object.values(COLORS).map(c => [c.hex, c.name]), [PDF.wk, 'Weekend'], [PDF.none, 'Niet-bestaande dag']];
+  const items = [...shownColors().map(c => [c.hex, c.name]), [PDF.wk, 'Weekend'], [PDF.none, 'Niet-bestaande dag']];
   for (const [hex, name] of items) {
+    if (x + 6.3 + doc.getTextWidth(name) > 200) { x = 10; y += 4.6; } // volgende regel
     doc.setFillColor(...rgb(hex)); doc.setDrawColor(...rgb(PDF.line)); doc.roundedRect(x, y - 2.6, 5, 3.2, 0.6, 0.6, 'FD');
     doc.setTextColor(...rgb(PDF.muted)); doc.text(name, x + 6.3, y); x += 6.3 + doc.getTextWidth(name) + 5;
   }
@@ -786,21 +809,21 @@ function pdfNoteBox(doc, x, y, w, h, text, fs) {
 function pdfYear() {
   const doc = pdfDoc(); if (!doc) return;
   const y0 = S.year; pdfHeader(doc, `JAAROVERZICHT ${y0}`);
-  const L = 10, top = 30, hh = 6, cm = 20, cl = 12, cw = (190 - cm - cl) / 31, rh = 4.95, nM = MEMBERS.length;
+  const L = 10, top = 30, hh = 6, cm = 20, cl = 12, cw = (190 - cm - cl) / 31, nM = ROWS.length, rh = Math.min(9.5, 4.95 * 4 / nM), fsl = Math.min(4.4, rh * 0.85);
   doc.setFont('helvetica', 'bold'); doc.setFontSize(6.5); doc.setTextColor(...rgb(PDF.ink));
   doc.text('MAAND', L + 1.5, top + 4); doc.text('LID', L + cm + 1.5, top + 4);
   for (let d = 1; d <= 31; d++) doc.text(String(d), L + cm + cl + (d - 0.5) * cw, top + 4, { align: 'center' });
   const notes = [];
   for (let m = 0; m < 12; m++) {
     const n = dim(y0, m), ms = iso(y0, m, 1), me = iso(y0, m, n);
-    MEMBERS.forEach((mb, i) => {
+    ROWS.forEach((mb, i) => {
       const y = top + hh + (m * nM + i) * rh;
       doc.setFont('helvetica', 'normal'); doc.setFontSize(6); doc.setTextColor(...rgb(PDF.ink));
       doc.text(mb.name, L + cm + 1.5, y + rh / 2 + 0.8);
       for (let d = 1; d <= 31; d++) {
         const x = L + cm + cl + (d - 1) * cw;
         if (d > n) { doc.setFillColor(...rgb(PDF.none)); doc.rect(x, y, cw, rh, 'F'); continue; }
-        pdfCell(doc, iso(y0, m, d), mb.id, x, y, cw, rh, 4.2);
+        pdfCell(doc, iso(y0, m, d), mb.id, x, y, cw, rh, fsl);
       }
     });
     doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...rgb(PDF.ink));
@@ -808,7 +831,7 @@ function pdfYear() {
     for (const nt of S.data.notes) {
       if (nt.to < ms || nt.from > me) continue;
       const a = nt.from < ms ? ms : nt.from, b = nt.to > me ? me : nt.to;
-      const idx = MEMBERS.map((x, i) => nt.members.includes(x.id) ? i : -1).filter(i => i >= 0);
+      const idx = ROWS.map((x, i) => nt.members.includes(x.id) ? i : -1).filter(i => i >= 0);
       if (!idx.length) continue;
       const i0 = idx[0], i1 = idx[idx.length - 1];
       notes.push([L + cm + cl + (parse(a).getDate() - 1) * cw, top + hh + (m * nM + i0) * rh, (parse(b).getDate() - parse(a).getDate() + 1) * cw, (i1 - i0 + 1) * rh, nt.text]);
@@ -823,7 +846,7 @@ function pdfYear() {
   for (let m = 0; m <= 12; m++) doc.line(L, top + hh + m * nM * rh, 200, top + hh + m * nM * rh);
   doc.line(L + cm, top, L + cm, bottom); doc.line(L + cm + cl, top, L + cm + cl, bottom);
   doc.rect(L, top, 190, bottom - top, 'S');
-  for (const nb of notes) pdfNoteBox(doc, ...nb, 5);
+  for (const nb of notes) pdfNoteBox(doc, ...nb, Math.min(7, 5 * rh / 4.95));
   pdfLegend(doc, bottom + 7);
   savePdf(doc, `Jaaroverzicht-${y0}.pdf`);
 }
@@ -831,10 +854,10 @@ function pdfMonth(m) {
   const doc = pdfDoc(); if (!doc) return;
   const y0 = S.year, n = dim(y0, m);
   pdfHeader(doc, `${MONTHS[m].toUpperCase()} ${y0}`);
-  const L = 10, top = 30, hh = 8, cd = 20, cmw = 26, nM = MEMBERS.length, cn = 190 - cd - cmw * nM, rh = Math.min(7.6, 240 / n);
+  const L = 10, top = 30, hh = 8, cd = 20, nM = ROWS.length, cmw = nM >= 4 ? 26 : 104 / nM * 0.75, cn = 190 - cd - cmw * nM, rh = Math.min(7.6, 240 / n);
   doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...rgb(PDF.ink));
   doc.text('DAG', L + 2, top + 5.2);
-  MEMBERS.forEach((mb, i) => doc.text(mb.name.toUpperCase(), L + cd + (i + 0.5) * cmw, top + 5.2, { align: 'center' }));
+  ROWS.forEach((mb, i) => doc.text(mb.name.toUpperCase(), L + cd + (i + 0.5) * cmw, top + 5.2, { align: 'center' }));
   doc.text('NOTITIES', L + cd + nM * cmw + 2, top + 5.2);
   for (let d = 1; d <= n; d++) {
     const s = iso(y0, m, d), dd = parse(s), y = top + hh + (d - 1) * rh, we = dow(dd) >= 5;
@@ -842,9 +865,9 @@ function pdfMonth(m) {
     doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...rgb(PDF.ink));
     doc.text(String(d), L + 2, y + rh / 2 + 1);
     doc.setFont('helvetica', 'normal'); doc.setTextColor(...rgb(PDF.muted)); doc.text(WD_SHORT[dow(dd)], L + 8, y + rh / 2 + 1);
-    MEMBERS.forEach((mb, i) => pdfCell(doc, s, mb.id, L + cd + i * cmw, y, cmw, rh, 6.5));
+    ROWS.forEach((mb, i) => pdfCell(doc, s, mb.id, L + cd + i * cmw, y, cmw, rh, 6.5));
     const info = [holidays(y0).get(s)].filter(Boolean);
-    const nts = S.data.notes.filter(x => x.from <= s && x.to >= s && (x.from === s || d === 1))
+    const nts = S.data.notes.filter(x => x.from <= s && x.to >= s && (x.from === s || d === 1) && x.members.some(id => ROWS.some(r => r.id === id)))
       .map(x => x.text + (x.members.length < nM ? ` (${x.members.map(memberName).join(', ')})` : '') + (x.to !== x.from ? ` t/m ${fmtShort(x.to)}` : ''));
     const line = [...info, ...nts].join(' · ');
     if (line) { doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...rgb(PDF.ink)); doc.text(fit(doc, line, cn - 3), L + cd + nM * cmw + 2, y + rh / 2 + 0.9); }
@@ -861,7 +884,7 @@ function pdfMonth(m) {
 }
 $('#pdfYearBtn').addEventListener('click', pdfYear);
 $('#pdfMonthBtn').addEventListener('click', async () => {
-  if (isMobile()) return pdfMonth(S.month);
+  if (isMobile() || S.view === 'month') return pdfMonth(S.month);
   const r = await openDlg('PDF van een maand', `<p class="muted small">${S.year}</p><div class="chips">${MONTHS.map((n, i) => `<label class="chip"><input type="radio" name="pm" value="${i}" ${i === S.month ? 'checked' : ''}>${n}</label>`).join('')}</div>`,
     [{ id: '', label: 'Annuleren', cls: 'ghost' }, { id: 'ok', label: 'PDF maken', cls: 'primary' }]);
   if (r === 'ok') { S.month = +radioVal('pm'); pdfMonth(S.month); }
